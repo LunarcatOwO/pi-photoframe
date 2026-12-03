@@ -1,0 +1,858 @@
+#!/usr/bin/env python3
+"""PhotoFrame server: slideshow, uploads, settings, WiFi and screen control.
+
+Runs on Raspberry Pi OS (Bookworm / Trixie) with NetworkManager.
+Serves:
+  /          phone/laptop upload page
+  /frame     the fullscreen slideshow (shown by the kiosk browser)
+  /settings  touch friendly settings (works on the Pi screen and remotely)
+"""
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from datetime import datetime
+
+from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory
+from PIL import Image, ImageOps
+
+try:  # optional HEIC support if pillow-heif happens to be installed
+    from pillow_heif import register_heif_opener  # type: ignore
+    register_heif_opener()
+except Exception:
+    pass
+
+try:
+    import qrcode
+    import qrcode.image.svg
+except Exception:  # QR codes are a nice-to-have
+    qrcode = None
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(APP_DIR, "static")
+DATA_DIR = os.environ.get("PHOTOFRAME_DATA", "/var/lib/photoframe")
+ORIG_DIR = os.path.join(DATA_DIR, "originals")
+DISP_DIR = os.path.join(DATA_DIR, "display")
+THUMB_DIR = os.path.join(DATA_DIR, "thumbs")
+SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
+HIDDEN_FILE = os.path.join(DATA_DIR, "hidden.json")  # photos left out of the slideshow
+PORT = int(os.environ.get("PHOTOFRAME_PORT", "80"))
+HOTSPOT_CON = "PhotoFrame-Hotspot"
+HOTSPOT_IP = "10.42.0.1"  # NetworkManager "shared" default
+DISPLAY_MAX = 2560
+THUMB_MAX = 400
+ALLOWED_EXT = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif"}
+
+for d in (ORIG_DIR, DISP_DIR, THUMB_DIR):
+    os.makedirs(d, exist_ok=True)
+
+DEFAULTS = {
+    "device_name": "Our Photo Frame",
+    "message": "",              # a personal note shown on the welcome screen and upload page
+    "interval": 15,             # seconds per photo
+    "transition": "fade",       # fade | slide | zoom | kenburns | none
+    "transition_ms": 1200,
+    "order": "shuffle",         # shuffle | newest | oldest
+    "fit": "contain",           # contain | cover
+    "blur_bg": True,            # blurred fill behind letterboxed photos
+    "show_clock": False,
+    "brightness": 100,          # percent, needs a backlight-capable display
+    "sleep_enabled": False,
+    "sleep_start": "22:30",
+    "sleep_end": "07:00",
+    "wake_minutes": 10,         # how long a tap wakes the screen during sleep
+    "rotation": 0,              # 0 | 90 | 180 | 270 (applied on the Pi screen only)
+    "hotspot_ssid": "PhotoFrame-Setup",
+    "hotspot_password": "",     # empty = open network (setup page pops up by itself)
+    "upload_pin": "",           # optional PIN for uploads/changes from other devices
+}
+
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024  # 1 GB per request
+
+lock = threading.RLock()
+state = {
+    "settings_version": 0,
+    "photos_version": 0,
+    "net_mode": "unknown",       # connected | hotspot | connecting | offline | unknown
+    "connect_result": None,      # {ssid, ok, message, time}
+    "wake_until": 0.0,
+    "sleeping": False,
+    "scan_cache": [],
+}
+
+
+# --------------------------------------------------------------------------- utils
+def sh(args, timeout=30):
+    """Run a command, return (returncode, stdout, stderr). Never raises."""
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except FileNotFoundError:
+        return 127, "", f"{args[0]} not found"
+    except subprocess.TimeoutExpired:
+        return 124, "", "timed out"
+
+
+def has_nmcli():
+    return shutil.which("nmcli") is not None
+
+
+def split_terse(line):
+    """Split an `nmcli -t` line, honouring backslash escapes."""
+    out, cur, esc = [], "", False
+    for ch in line:
+        if esc:
+            cur += ch
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return out
+
+
+def load_settings():
+    s = dict(DEFAULTS)
+    try:
+        with open(SETTINGS_FILE) as f:
+            s.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
+    except Exception:
+        pass
+    return s
+
+
+def save_settings(s):
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(s, f, indent=2)
+    os.replace(tmp, SETTINGS_FILE)
+
+
+settings = load_settings()
+
+
+def is_local():
+    return request.remote_addr in ("127.0.0.1", "::1")
+
+
+def pin_ok():
+    pin = settings.get("upload_pin") or ""
+    if not pin or is_local():
+        return True
+    return (request.headers.get("X-PIN") or request.args.get("pin") or "") == pin
+
+
+def require_pin():
+    if not pin_ok():
+        abort(401)
+
+
+# --------------------------------------------------------------------------- photos
+def load_hidden():
+    try:
+        with open(HIDDEN_FILE) as f:
+            return set(json.load(f))
+    except Exception:
+        return set()
+
+
+def save_hidden(h):
+    tmp = HIDDEN_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(sorted(h), f)
+    os.replace(tmp, HIDDEN_FILE)
+
+
+def list_photos():
+    hidden = load_hidden()
+    items = []
+    for name in os.listdir(DISP_DIR):
+        if name.endswith(".jpg"):
+            p = os.path.join(DISP_DIR, name)
+            try:
+                items.append((os.path.getmtime(p), name[:-4]))
+            except OSError:
+                pass
+    items.sort()
+    return [{"id": pid, "added": int(t), "hidden": pid in hidden} for t, pid in items]
+
+
+def process_upload(fs):
+    raw = fs.read()
+    if not raw:
+        raise ValueError("empty file")
+    ext = (fs.filename or "").rsplit(".", 1)[-1].lower() if "." in (fs.filename or "") else "jpg"
+    if ext not in ALLOWED_EXT:
+        ext = "jpg"
+    pid = hashlib.sha1(raw).hexdigest()[:16]
+    disp = os.path.join(DISP_DIR, pid + ".jpg")
+    if os.path.exists(disp):
+        return pid, True
+    img = Image.open(io.BytesIO(raw))
+    img = ImageOps.exif_transpose(img)
+    if img.mode not in ("RGB", "L"):
+        bg = Image.new("RGB", img.size, (0, 0, 0))
+        img = img.convert("RGBA")
+        bg.paste(img, mask=img.split()[-1])
+        img = bg
+    img = img.convert("RGB")
+    full = img.copy()
+    full.thumbnail((DISPLAY_MAX, DISPLAY_MAX), Image.LANCZOS)
+    full.save(disp + ".tmp", "JPEG", quality=88, optimize=True)
+    thumb = img.copy()
+    thumb.thumbnail((THUMB_MAX, THUMB_MAX), Image.LANCZOS)
+    thumb.save(os.path.join(THUMB_DIR, pid + ".jpg"), "JPEG", quality=80)
+    with open(os.path.join(ORIG_DIR, f"{pid}.{ext}"), "wb") as f:
+        f.write(raw)
+    os.replace(disp + ".tmp", disp)
+    return pid, False
+
+
+def delete_photo(pid):
+    if not re.fullmatch(r"[0-9a-f]{16}", pid):
+        return False
+    found = False
+    for d in (DISP_DIR, THUMB_DIR):
+        p = os.path.join(d, pid + ".jpg")
+        if os.path.exists(p):
+            os.remove(p)
+            found = True
+    for name in os.listdir(ORIG_DIR):
+        if name.startswith(pid + "."):
+            os.remove(os.path.join(ORIG_DIR, name))
+    return found
+
+
+def bump(key):
+    with lock:
+        state[key] += 1
+
+
+# --------------------------------------------------------------------------- network
+def wifi_device():
+    rc, out, _ = sh(["nmcli", "-t", "-f", "DEVICE,TYPE", "dev"])
+    for line in out.splitlines():
+        f = split_terse(line)
+        if len(f) >= 2 and f[1] == "wifi":
+            return f[0]
+    return None
+
+
+def devices():
+    rc, out, _ = sh(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev"])
+    res = []
+    for line in out.splitlines():
+        f = split_terse(line)
+        if len(f) >= 4:
+            res.append({"device": f[0], "type": f[1], "state": f[2], "connection": f[3]})
+    return res
+
+
+def hotspot_active():
+    return any(d["connection"] == HOTSPOT_CON and d["state"].startswith("connected") for d in devices())
+
+
+def uplink():
+    """Return the device dict providing a real network connection, or None."""
+    for d in devices():
+        if d["type"] in ("wifi", "ethernet") and d["state"].startswith("connected") and d["connection"] != HOTSPOT_CON:
+            return d
+    return None
+
+
+def local_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        pass
+    rc, out, _ = sh(["hostname", "-I"])
+    parts = out.split()
+    return parts[0] if parts else "127.0.0.1"
+
+
+def current_ssid():
+    rc, out, _ = sh(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"])
+    for line in out.splitlines():
+        f = split_terse(line)
+        if len(f) >= 2 and f[0] == "yes":
+            return f[1]
+    return ""
+
+
+def scan_wifi(rescan=True):
+    if rescan and not hotspot_active():
+        sh(["nmcli", "dev", "wifi", "rescan"], timeout=15)
+        time.sleep(2)
+    rc, out, _ = sh(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"], timeout=20)
+    nets = {}
+    for line in out.splitlines():
+        f = split_terse(line)
+        if len(f) < 4 or not f[1]:
+            continue
+        ssid = f[1]
+        sig = int(f[2] or 0)
+        if ssid == settings["hotspot_ssid"]:
+            continue
+        cur = nets.get(ssid)
+        if not cur or sig > cur["signal"]:
+            nets[ssid] = {"ssid": ssid, "signal": sig, "secure": f[3] not in ("", "--"),
+                          "active": f[0].strip() == "*"}
+    res = sorted(nets.values(), key=lambda n: (-n["active"], -n["signal"]))
+    if res:
+        state["scan_cache"] = res
+    return res if res else state["scan_cache"]
+
+
+def saved_wifi():
+    rc, out, _ = sh(["nmcli", "-t", "-f", "NAME,TYPE,AUTOCONNECT", "con", "show"])
+    res = []
+    for line in out.splitlines():
+        f = split_terse(line)
+        if len(f) >= 2 and f[1] in ("802-11-wireless", "wifi") and f[0] != HOTSPOT_CON:
+            res.append(f[0])
+    return res
+
+
+def ensure_hotspot_profile():
+    wdev = wifi_device()
+    if not wdev:
+        return False
+    sh(["nmcli", "con", "delete", HOTSPOT_CON])
+    ssid = settings["hotspot_ssid"] or "PhotoFrame-Setup"
+    pw = settings["hotspot_password"] or ""
+    args = ["nmcli", "con", "add", "type", "wifi", "ifname", wdev, "con-name", HOTSPOT_CON,
+            "autoconnect", "no", "ssid", ssid,
+            "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
+            "ipv4.method", "shared", "ipv4.addresses", HOTSPOT_IP + "/24", "ipv6.method", "disabled"]
+    if len(pw) >= 8:
+        args += ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", pw,
+                 "wifi-sec.proto", "rsn", "wifi-sec.pairwise", "ccmp", "wifi-sec.group", "ccmp",
+                 "wifi-sec.pmf", "disable"]
+    rc, out, err = sh(args)
+    return rc == 0
+
+
+def start_hotspot():
+    # take a scan first: most Pi WiFi chips can't scan while acting as an access point
+    try:
+        scan_wifi(rescan=True)
+    except Exception:
+        pass
+    if not ensure_hotspot_profile():
+        return False
+    rc, out, err = sh(["nmcli", "--wait", "20", "con", "up", HOTSPOT_CON], timeout=30)
+    with lock:
+        state["net_mode"] = "hotspot" if rc == 0 else "offline"
+        state["hotspot_since"] = time.time()
+    return rc == 0
+
+
+def stop_hotspot():
+    sh(["nmcli", "con", "down", HOTSPOT_CON], timeout=20)
+
+
+def hotspot_has_clients():
+    wdev = wifi_device() or "wlan0"
+    rc, out, _ = sh(["iw", "dev", wdev, "station", "dump"])
+    if rc == 0:
+        return "Station" in out
+    return True  # can't tell: be conservative and keep the hotspot up
+
+
+def wait_for_uplink(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if uplink():
+            return True
+        time.sleep(2)
+    return False
+
+
+def try_known_networks():
+    """Drop the hotspot and give saved networks a chance to reconnect."""
+    if not saved_wifi():
+        return False
+    with lock:
+        state["net_mode"] = "connecting"
+    stop_hotspot()
+    sh(["nmcli", "dev", "wifi", "rescan"], timeout=15)
+    if wait_for_uplink(45):
+        with lock:
+            state["net_mode"] = "connected"
+        return True
+    start_hotspot()
+    return False
+
+
+def do_connect(ssid, password, hidden):
+    with lock:
+        state["net_mode"] = "connecting"
+        state["connect_result"] = {"ssid": ssid, "ok": None, "message": "Connecting…", "time": time.time()}
+    was_saved = ssid in saved_wifi()
+    if hotspot_active():
+        stop_hotspot()
+        time.sleep(2)
+    sh(["nmcli", "dev", "wifi", "rescan"], timeout=15)
+    time.sleep(3)
+    wdev = wifi_device() or "wlan0"
+    if was_saved and not password:
+        args = ["nmcli", "--wait", "40", "con", "up", "id", ssid]
+    else:
+        if was_saved:
+            sh(["nmcli", "con", "delete", "id", ssid])
+        args = ["nmcli", "--wait", "40", "dev", "wifi", "connect", ssid, "ifname", wdev]
+        if password:
+            args += ["password", password]
+        if hidden:
+            args += ["hidden", "yes"]
+    rc, out, err = sh(args, timeout=60)
+    ok = rc == 0 and wait_for_uplink(15)
+    msg = "Connected" if ok else (err.strip() or out.strip() or "Could not connect").replace("Error: ", "")
+    if not ok and not was_saved:
+        sh(["nmcli", "con", "delete", "id", ssid])
+    with lock:
+        state["connect_result"] = {"ssid": ssid, "ok": ok, "message": msg, "time": time.time()}
+        state["net_mode"] = "connected" if ok else "offline"
+    if not ok and not uplink():
+        start_hotspot()
+
+
+def network_watchdog():
+    """Start a setup hotspot when there's no network; retry saved networks now and then."""
+    if not has_nmcli():
+        state["net_mode"] = "connected"
+        return
+    boot = time.time()
+    last_ok = time.time()
+    while True:
+        try:
+            busy = state["net_mode"] == "connecting"
+            if not busy:
+                if hotspot_active():
+                    with lock:
+                        state["net_mode"] = "hotspot"
+                        since = state.setdefault("hotspot_since", time.time())
+                    # every 5 minutes with nobody connected, try saved networks again
+                    # (handles a router that boots slower than the Pi after a power cut)
+                    if time.time() - since > 300 and not hotspot_has_clients():
+                        if not try_known_networks():
+                            state["hotspot_since"] = time.time()
+                elif uplink():
+                    last_ok = time.time()
+                    state["net_mode"] = "connected"
+                else:
+                    state["net_mode"] = "offline"
+                    grace = 60 if time.time() - boot < 120 else 45
+                    if time.time() - last_ok > grace and wifi_device():
+                        start_hotspot()
+        except Exception as e:  # keep the watchdog alive no matter what
+            print("watchdog error:", e, flush=True)
+        time.sleep(10)
+
+
+def network_info():
+    mode = state["net_mode"]
+    hs = mode == "hotspot"
+    ip = HOTSPOT_IP if hs else local_ip()
+    host = ip if PORT == 80 else f"{ip}:{PORT}"
+    info = {
+        "mode": mode,
+        "ip": ip,
+        "url": f"http://{host}/",
+        "hostname_url": f"http://{socket.gethostname()}.local/" if PORT == 80 else f"http://{socket.gethostname()}.local:{PORT}/",
+        "ssid": "" if hs else (current_ssid() if has_nmcli() else ""),
+        "hotspot_ssid": settings["hotspot_ssid"],
+        "hotspot_password": settings["hotspot_password"] if len(settings["hotspot_password"] or "") >= 8 else "",
+        "connect_result": state["connect_result"],
+    }
+    up = uplink() if has_nmcli() else None
+    info["via"] = up["type"] if up else ""
+    return info
+
+
+# --------------------------------------------------------------------------- screen
+def backlight_dir():
+    base = "/sys/class/backlight"
+    try:
+        for name in sorted(os.listdir(base)):
+            p = os.path.join(base, name)
+            if os.path.exists(os.path.join(p, "brightness")):
+                return p
+    except OSError:
+        pass
+    return None
+
+
+def write_sys(path, value):
+    try:
+        with open(path, "w") as f:
+            f.write(str(value))
+        return True
+    except OSError:
+        return False
+
+
+def apply_backlight(on):
+    bl = backlight_dir()
+    if not bl:
+        # No backlight control (typical for HDMI touchscreens): the slideshow page
+        # shows a pure black screen while sleeping instead.
+        return
+    try:
+        mx = int(open(os.path.join(bl, "max_brightness")).read().strip())
+    except Exception:
+        mx = 255
+    if on:
+        write_sys(os.path.join(bl, "bl_power"), 0)
+        val = max(1, round(mx * int(settings["brightness"]) / 100))
+        write_sys(os.path.join(bl, "brightness"), val)
+    else:
+        if not write_sys(os.path.join(bl, "bl_power"), 4):
+            write_sys(os.path.join(bl, "brightness"), 0)
+
+
+def in_sleep_window(now=None):
+    if not settings["sleep_enabled"]:
+        return False
+    now = now or datetime.now()
+    try:
+        sh_, sm = map(int, settings["sleep_start"].split(":"))
+        eh, em = map(int, settings["sleep_end"].split(":"))
+    except Exception:
+        return False
+    cur = now.hour * 60 + now.minute
+    start, end = sh_ * 60 + sm, eh * 60 + em
+    if start == end:
+        return False
+    return start <= cur < end if start < end else (cur >= start or cur < end)
+
+
+def screen_loop():
+    last = None
+    while True:
+        try:
+            sleeping = in_sleep_window() and time.time() > state["wake_until"]
+            state["sleeping"] = sleeping
+            if sleeping != last:
+                apply_backlight(not sleeping)
+                last = sleeping
+        except Exception as e:
+            print("screen error:", e, flush=True)
+        time.sleep(5)
+
+
+# --------------------------------------------------------------------------- routes: pages
+@app.before_request
+def captive_portal():
+    """While in hotspot mode, send every foreign host / probe URL to the setup page."""
+    if state["net_mode"] != "hotspot" or is_local():
+        return None
+    host = (request.host or "").split(":")[0]
+    if request.path.startswith(("/static/", "/api/")) and host in (HOTSPOT_IP, socket.gethostname() + ".local"):
+        return None
+    if request.path == "/setup" and host == HOTSPOT_IP:
+        return None
+    # Any other page or connectivity check (Apple, Android, Windows...) gets a
+    # redirect, which is what makes phones pop up "Sign in to network".
+    return redirect(f"http://{HOTSPOT_IP}/setup", code=302)
+
+
+@app.route("/")
+def page_upload():
+    return send_from_directory(STATIC_DIR, "upload.html")
+
+
+@app.route("/setup")
+def page_setup():
+    return send_from_directory(STATIC_DIR, "setup.html")
+
+
+@app.route("/frame")
+def page_frame():
+    return send_from_directory(STATIC_DIR, "frame.html")
+
+
+@app.route("/settings")
+def page_settings():
+    return send_from_directory(STATIC_DIR, "settings.html")
+
+
+@app.route("/static/<path:name>")
+def static_files(name):
+    resp = send_from_directory(STATIC_DIR, name)
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.route("/photo/<pid>.jpg")
+def photo_file(pid):
+    if not re.fullmatch(r"[0-9a-f]{16}", pid):
+        abort(404)
+    resp = send_from_directory(DISP_DIR, pid + ".jpg")
+    resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return resp
+
+
+@app.route("/thumb/<pid>.jpg")
+def thumb_file(pid):
+    if not re.fullmatch(r"[0-9a-f]{16}", pid):
+        abort(404)
+    resp = send_from_directory(THUMB_DIR, pid + ".jpg")
+    resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return resp
+
+
+# --------------------------------------------------------------------------- routes: API
+@app.route("/api/state")
+def api_state():
+    s = dict(settings)
+    s["upload_pin"] = bool(s["upload_pin"])  # never leak the PIN itself
+    if not is_local():
+        s["hotspot_password"] = ""
+    return jsonify({
+        "settings": s,
+        "settings_version": state["settings_version"],
+        "photos_version": state["photos_version"],
+        "photo_count": len(os.listdir(DISP_DIR)),
+        "sleeping": state["sleeping"],
+        "network": network_info(),
+        "local": is_local(),
+        "pin_required": bool(settings["upload_pin"]) and not is_local(),
+        "pin_ok": pin_ok(),
+        "backlight": backlight_dir() is not None,
+        "time": datetime.now().strftime("%H:%M"),
+    })
+
+
+@app.route("/api/photos")
+def api_photos():
+    return jsonify({"photos": list_photos(), "version": state["photos_version"]})
+
+
+@app.route("/api/upload", methods=["POST"])
+def api_upload():
+    require_pin()
+    files = request.files.getlist("files") or request.files.getlist("file")
+    added, dupes, errors = [], 0, []
+    for fs in files:
+        try:
+            pid, dupe = process_upload(fs)
+            if dupe:
+                dupes += 1
+            else:
+                added.append(pid)
+        except Exception as e:
+            errors.append(f"{fs.filename}: {e}")
+    if added:
+        bump("photos_version")
+    return jsonify({"added": added, "duplicates": dupes, "errors": errors})
+
+
+@app.route("/api/photos/delete", methods=["POST"])
+def api_delete():
+    require_pin()
+    ids = (request.get_json(silent=True) or {}).get("ids", [])
+    n = sum(1 for pid in ids if delete_photo(str(pid)))
+    with lock:
+        h = load_hidden()
+        if h & set(map(str, ids)):
+            save_hidden(h - set(map(str, ids)))
+    if n:
+        bump("photos_version")
+    return jsonify({"deleted": n})
+
+
+@app.route("/api/photos/visibility", methods=["POST"])
+def api_visibility():
+    """Show or hide photos in the slideshow without deleting them."""
+    require_pin()
+    data = request.get_json(silent=True) or {}
+    ids = {str(i) for i in data.get("ids", []) if re.fullmatch(r"[0-9a-f]{16}", str(i))}
+    with lock:
+        h = load_hidden()
+        h = (h | ids) if data.get("hidden") else (h - ids)
+        save_hidden(h)
+    bump("photos_version")
+    return jsonify({"ok": True, "hidden": len(h)})
+
+
+@app.route("/api/settings", methods=["POST"])
+def api_settings():
+    require_pin()
+    data = request.get_json(silent=True) or {}
+    global settings
+    with lock:
+        new = dict(settings)
+        for k, v in data.items():
+            if k not in DEFAULTS:
+                continue
+            d = DEFAULTS[k]
+            if isinstance(d, bool):
+                v = bool(v)
+            elif isinstance(d, int):
+                try:
+                    v = int(v)
+                except (TypeError, ValueError):
+                    continue
+            else:
+                v = str(v)[:140]
+            new[k] = v
+        new["interval"] = min(max(new["interval"], 3), 86400)
+        new["brightness"] = min(max(new["brightness"], 5), 100)
+        new["rotation"] = new["rotation"] if new["rotation"] in (0, 90, 180, 270) else 0
+        hotspot_changed = (new["hotspot_ssid"] != settings["hotspot_ssid"] or
+                           new["hotspot_password"] != settings["hotspot_password"])
+        settings = new
+        save_settings(settings)
+        state["settings_version"] += 1
+    if "brightness" in data and not state["sleeping"]:
+        apply_backlight(True)
+    if any(k.startswith("sleep") for k in data):
+        state["wake_until"] = 0
+    if hotspot_changed and hotspot_active():
+        threading.Thread(target=start_hotspot, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/wake", methods=["POST"])
+def api_wake():
+    state["wake_until"] = time.time() + 60 * int(settings["wake_minutes"])
+    state["sleeping"] = False
+    apply_backlight(True)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/sleep", methods=["POST"])
+def api_sleep_now():
+    """Turn the screen off now (until the next tap)."""
+    state["sleeping"] = True
+    apply_backlight(False)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/wifi/scan")
+def api_wifi_scan():
+    if not has_nmcli():
+        return jsonify({"networks": [], "saved": [], "error": "NetworkManager not available"})
+    return jsonify({"networks": scan_wifi(rescan=request.args.get("rescan", "1") == "1"),
+                    "saved": saved_wifi(), "hotspot": hotspot_active()})
+
+
+@app.route("/api/wifi/connect", methods=["POST"])
+def api_wifi_connect():
+    require_pin()
+    data = request.get_json(silent=True) or {}
+    ssid = (data.get("ssid") or "").strip()
+    if not ssid:
+        return jsonify({"ok": False, "message": "Pick a network"}), 400
+    threading.Thread(target=do_connect, args=(ssid, data.get("password") or "", bool(data.get("hidden"))),
+                     daemon=True).start()
+    return jsonify({"ok": True, "message": "Connecting"})
+
+
+@app.route("/api/wifi/forget", methods=["POST"])
+def api_wifi_forget():
+    require_pin()
+    name = (request.get_json(silent=True) or {}).get("name", "")
+    if not name or name == HOTSPOT_CON:
+        return jsonify({"ok": False}), 400
+    rc, _, err = sh(["nmcli", "con", "delete", "id", name])
+    return jsonify({"ok": rc == 0, "message": err.strip()})
+
+
+@app.route("/api/wifi/hotspot", methods=["POST"])
+def api_wifi_hotspot():
+    require_pin()
+    on = (request.get_json(silent=True) or {}).get("on", True)
+    if on:
+        threading.Thread(target=start_hotspot, daemon=True).start()
+    else:
+        threading.Thread(target=try_known_networks, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/qr")
+def api_qr():
+    data = request.args.get("data", "")[:512]
+    if not qrcode:
+        abort(404)
+    img = qrcode.make(data, image_factory=qrcode.image.svg.SvgPathImage, border=2)
+    buf = io.BytesIO()
+    img.save(buf)
+    resp = send_file(io.BytesIO(buf.getvalue()), mimetype="image/svg+xml")
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
+@app.route("/api/system/<action>", methods=["POST"])
+def api_system(action):
+    require_pin()
+    cmds = {"reboot": ["sudo", "-n", "/usr/bin/systemctl", "reboot"],
+            "shutdown": ["sudo", "-n", "/usr/bin/systemctl", "poweroff"],
+            "restart-display": ["sudo", "-n", "/usr/bin/systemctl", "restart", "photoframe-kiosk.service"]}
+    if action not in cmds:
+        abort(404)
+    threading.Timer(1.0, lambda: sh(cmds[action])).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/system/info")
+def api_system_info():
+    du = shutil.disk_usage(DATA_DIR)
+    temp = ""
+    try:
+        temp = f"{int(open('/sys/class/thermal/thermal_zone0/temp').read()) / 1000:.1f} °C"
+    except Exception:
+        pass
+    up = ""
+    try:
+        secs = float(open("/proc/uptime").read().split()[0])
+        up = f"{int(secs // 86400)}d {int(secs % 86400 // 3600)}h {int(secs % 3600 // 60)}m"
+    except Exception:
+        pass
+    return jsonify({"disk_free_gb": round(du.free / 1e9, 1), "disk_total_gb": round(du.total / 1e9, 1),
+                    "temperature": temp, "uptime": up, "hostname": socket.gethostname(),
+                    "photos": len(os.listdir(DISP_DIR))})
+
+
+@app.errorhandler(401)
+def unauthorized(_):
+    return jsonify({"error": "PIN required"}), 401
+
+
+@app.errorhandler(413)
+def too_big(_):
+    return jsonify({"error": "Upload too large"}), 413
+
+
+@app.errorhandler(404)
+def not_found(e):
+    if state["net_mode"] == "hotspot" and not is_local() and not request.path.startswith("/api/"):
+        return redirect(f"http://{HOTSPOT_IP}/setup", code=302)
+    return jsonify({"error": "not found"}), 404
+
+
+def main():
+    threading.Thread(target=network_watchdog, daemon=True).start()
+    threading.Thread(target=screen_loop, daemon=True).start()
+    from werkzeug.serving import run_simple
+    run_simple("0.0.0.0", PORT, app, threaded=True, use_reloader=False)
+
+
+if __name__ == "__main__":
+    main()

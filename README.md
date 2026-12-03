@@ -1,0 +1,130 @@
+# PhotoFrame for Raspberry Pi 4B + touchscreen
+
+Turns a Raspberry Pi with a touchscreen into a photo frame that:
+
+- **Boots straight into a fullscreen slideshow.** Nothing to click, and it recovers by itself if the browser ever crashes.
+- **Takes uploads over WiFi.** Open the address shown on the frame (or scan its QR code) from any phone or computer on the same WiFi, then pick photos. New photos appear on the frame right away. Duplicates are skipped and phone photos are rotated the right way up.
+- **Has a full touch settings screen.** Tap the frame, then the ⚙ button:
+  - **Slideshow:** time per photo, transition (fade, slide, zoom, Ken Burns, none), speed, shuffle or newest/oldest first, fit or fill, blurred background, clock
+  - **Photos:** choose which photos appear in the slideshow (hide/show without deleting), browse, delete, add
+  - **Screen:** brightness, screen rotation, sleep now, night schedule (screen off/on times; a tap wakes it)
+  - **WiFi:** scan, connect (with an on-screen keyboard), hidden networks, forget saved networks, start the setup hotspot
+  - **Add photos:** upload address + QR code
+  - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, temperature/disk/uptime, restart display, reboot, shut down
+- **Sets up WiFi on first boot.** If the frame can't reach any WiFi, it starts an open network called **PhotoFrame-Setup** (no password). Join it on a phone and a "sign in to network" page pops up by itself, just like hotel WiFi. Pick your home WiFi, type its password, and the frame connects. It then shows a QR code for adding photos. You can also set up WiFi straight on the touchscreen.
+- **Survives power cuts.** If the router comes back slower than the Pi, the frame keeps retrying your saved WiFi every 5 minutes while nobody is using the setup hotspot.
+
+Settings work the same from a phone: open the upload page and tap **Settings**.
+
+| | |
+|---|---|
+| ![Slideshow](docs/screenshots/07-slideshow.png) | ![Upload from a phone](docs/screenshots/06-phone-upload.png) |
+| ![First boot WiFi setup](docs/screenshots/01-first-boot-join-setup-wifi.png) | ![Choose which photos show](docs/screenshots/11-settings-photos.png) |
+
+More in [docs/screenshots](docs/screenshots).
+
+---
+
+## What you need
+
+- Raspberry Pi 4B, power supply, microSD card (16 GB or more)
+- A touchscreen: the official Raspberry Pi Touch Display (1 or 2), or any HDMI + USB touchscreen
+- A computer to flash the SD card
+
+## 1. Flash the SD card
+
+1. Install **Raspberry Pi Imager** from <https://www.raspberrypi.com/software/>.
+2. Choose **Raspberry Pi 4** → **Raspberry Pi OS Lite (64-bit)** → your SD card.
+   *(The Desktop version also works; the installer switches it to boot into the frame instead of the desktop.)*
+3. When Imager offers **OS customisation**, set:
+   - hostname: `photoframe`
+   - a username and password (remember them)
+   - your WiFi name, password and country (optional: you can also set WiFi later on the frame)
+   - **Services → Enable SSH**
+4. Write the card, put it in the Pi, connect the screen and power it on. Give it 2–3 minutes on first boot.
+
+## 2. Copy PhotoFrame onto the Pi
+
+From your computer, in the folder that holds `photoframe.zip`:
+
+```bash
+scp photoframe.zip <your-username>@photoframe.local:~
+ssh <your-username>@photoframe.local
+```
+
+Or clone it straight from GitHub:
+
+```bash
+ssh <your-username>@photoframe.local
+git clone https://github.com/LunarcatOwO/pi-photoframe.git
+```
+
+*(No SSH? Copy `photoframe.zip` to a USB stick, plug it into the Pi, log in on the screen with a keyboard, and copy it from `/media/...`.)*
+
+## 3. Install
+
+On the Pi:
+
+```bash
+unzip photoframe.zip    # skip this step if you used git clone
+cd photoframe   # or: cd pi-photoframe if you used git clone
+sudo ./install.sh
+sudo reboot
+```
+
+The install takes about 5–10 minutes. Most of that is downloading Chromium. After the reboot the frame starts by itself every time the Pi powers on.
+
+Optional settings for the installer:
+
+```bash
+sudo WIFI_COUNTRY=US PF_HOSTNAME=livingroom ./install.sh
+```
+
+## 4. Use it
+
+- **Name and welcome message:** under Settings → Frame you can rename the frame and add an optional welcome message. Both show on the welcome screen and the upload page.
+- **Add photos:** the frame shows its address (for example `http://192.168.1.42` or `http://photoframe.local`) and a QR code. Point your phone camera at the code (your phone must be on the same WiFi as the frame) and tap **Choose photos**. Tap the frame and the 📷+ button any time to see the code again.
+- **Controls:** tap the frame for ◀ ⏯ ▶, Add photos and ⚙ Settings. Swipe left or right to change photos.
+- **Settings close themselves:** after 3 minutes with nobody touching the screen, the frame goes back to the slideshow.
+- **Moving the frame to a new place:** it starts the setup hotspot by itself when it can't find your old WiFi. You can also go to Settings → WiFi → Start setup hotspot.
+
+## Notes on screens
+
+- **Brightness and night sleep:** the official Raspberry Pi touch displays support real backlight control, so the screen actually turns off at night. Most HDMI touchscreens don't let software control the backlight. On those, brightness is greyed out and night mode shows a pure black screen instead.
+- **Rotation:** Settings → Display → Screen rotation turns the picture and the touch input together.
+
+## Where things live
+
+| What | Where |
+|---|---|
+| App | `/opt/photoframe` |
+| Photos, thumbnails, settings | `/var/lib/photoframe` (originals are kept in `originals/`) |
+| Services | `photoframe.service` (web server, port 80), `photoframe-kiosk.service` (cage + Chromium on the screen) |
+
+## Troubleshooting
+
+```bash
+sudo systemctl status photoframe photoframe-kiosk   # are they running?
+journalctl -u photoframe -n 100                     # server log
+journalctl -u photoframe-kiosk -n 100               # display log
+sudo systemctl restart photoframe-kiosk             # restart the display
+```
+
+- **Black screen with a cursor, or nothing at all:** check the kiosk log above. Make sure `/boot/firmware/config.txt` still has `dtoverlay=vc4-kms-v3d` (it does by default).
+- **WiFi list is empty while the setup hotspot is on:** the Pi's WiFi chip can't scan well while it is running a hotspot. Use **Other / hidden network** and type the name, or tap **Try saved WiFi**.
+- **Need a terminal on the Pi:** SSH in, or press Ctrl+Alt+F2 on a keyboard plugged into the Pi.
+
+## Updating
+
+Run `git pull` (or copy the new version over) and run `sudo ./install.sh` again. Photos and settings are kept.
+
+## Uninstall
+
+```bash
+sudo ./uninstall.sh          # keeps your photos
+sudo ./uninstall.sh --purge  # also deletes photos
+```
+
+## Security
+
+The frame is meant for your home network. Anyone on the same WiFi can open the upload page. Set an **Upload PIN** under Settings → System to require it for uploads, deletes and settings changes from other devices. The frame's own screen never asks for the PIN.

@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Photo frame settings</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  body { display: flex; height: 100%; overflow: hidden; user-select: none; }
+  nav { width: 230px; flex: none; background: var(--panel2); border-right: 2px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 4px; overflow-y: auto; }
+  nav .back { margin-bottom: 10px; }
+  nav button.tab { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 14px 16px; border: none; background: none; border-radius: 999px; font-size: 18px; font-weight: 700; color: var(--muted); }
+  nav button.tab svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
+  nav button.tab.active { background: var(--accent); color: #fff; }
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .page-scroll { flex: 1; overflow-y: auto; padding: 24px 28px 60px; -webkit-overflow-scrolling: touch; }
+  section { display: none; max-width: 860px; }
+  section.active { display: block; }
+  h1 { font-size: 32px; margin: 4px 0 18px; }
+  h3 { margin: 28px 0 10px; color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
+  .card { background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; min-height: 72px; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: none; }
+  .row .label { font-size: 18px; font-weight: 700; }
+  .row .hint { font-size: 14px; color: var(--muted); margin-top: 3px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; background: var(--panel2); padding: 5px; border-radius: 999px; }
+  .seg button { border: none; background: none; padding: 10px 16px; min-height: 46px; border-radius: 999px; font-size: 16px; font-weight: 700; color: var(--muted); }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .stepper { display: flex; align-items: center; gap: 6px; }
+  .stepper button { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); font-size: 26px; color: var(--accent2); }
+  .stepper .val { min-width: 96px; text-align: center; font-size: 20px; font-weight: 700; }
+  .switch { position: relative; width: 70px; height: 40px; flex: none; }
+  .switch input { display: none; }
+  .switch span { position: absolute; inset: 0; background: #e2d3bf; border-radius: 999px; transition: .2s; }
+  .switch span::after { content: ""; position: absolute; width: 32px; height: 32px; left: 4px; top: 4px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + span { background: var(--ok); }
+  .switch input:checked + span::after { transform: translateX(30px); }
+  input[type=range] { width: 280px; max-width: 45vw; height: 40px; accent-color: var(--accent); }
+  input[type=text], input[type=password], input[type=time], input:not([type]) { background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 12px 14px; font-size: 18px; min-height: 52px; width: 260px; max-width: 100%; user-select: text; }
+  .timepick { display: flex; align-items: center; gap: 4px; }
+  .timepick select { background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 0 12px; min-height: 52px; font-size: 20px; }
+
+  /* photos */
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
+  .thumb { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel2); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb.off img { opacity: .35; filter: grayscale(1); }
+  .thumb .badge { position: absolute; left: 12px; bottom: 22px; background: var(--text); color: #fff; font-size: 13px; font-weight: 800; padding: 3px 10px; border-radius: 999px; display: none; }
+  .thumb.off .badge { display: block; }
+  .thumb .chk { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 50%; border: 3px solid #fff; background: #0004; display: none; }
+  .selecting .thumb .chk { display: block; }
+  .thumb.sel .chk { background: var(--accent); }
+  .thumb.sel .chk::after { content: "✓"; color: #fff; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 900; }
+  .thumb.sel img { opacity: .7; }
+  .empty-msg { color: var(--muted); padding: 30px 0; font-size: 18px; }
+
+  /* wifi */
+  .net { display: flex; align-items: center; gap: 14px; padding: 14px 18px; min-height: 68px; border-bottom: 1px solid var(--line); font-size: 18px; }
+  .net:last-child { border-bottom: none; }
+  .net .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .net .tag { font-size: 13px; color: var(--ok); font-weight: 700; }
+  .bars { display: flex; gap: 2px; align-items: flex-end; height: 20px; }
+  .bars i { width: 5px; background: #e2d3bf; border-radius: 2px; }
+  .bars i.on { background: var(--accent); }
+  .status { display: flex; gap: 16px; align-items: center; padding: 18px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--gold); } .dot.bad { background: var(--danger); }
+
+  .infobox { display: flex; gap: 24px; align-items: center; padding: 22px; flex-wrap: wrap; }
+  .qr { width: 190px; height: 190px; display: block; }
+  .big { font-size: 26px; font-weight: 800; word-break: break-all; color: var(--accent2); }
+  .muted { color: var(--muted); }
+
+  .modal { position: fixed; inset: 0; background: rgba(60, 40, 25, .45); display: none; align-items: center; justify-content: center; z-index: 500; padding: 20px; }
+  .modal.show { display: flex; }
+  .dialog { background: var(--bg); border: 2px solid var(--line); border-radius: 26px; padding: 24px; width: 520px; max-width: 100%; }
+  .dialog h2 { margin: 0 0 8px; }
+  .dialog .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; flex-wrap: wrap; }
+  .dialog input { width: 100%; margin-top: 10px; }
+  body.osk-open .modal { align-items: flex-start; padding-top: 20px; }
+
+  @media (max-width: 760px) {
+    body { flex-direction: column; }
+    nav { width: 100%; flex-direction: row; overflow-x: auto; padding: 8px; border-right: none; border-bottom: 1px solid var(--line); }
+    nav button.tab { width: auto; flex: none; padding: 10px 14px; font-size: 15px; }
+    nav button.tab svg { display: none; }
+    nav .back { margin: 0 6px 0 0; min-height: 44px; padding: 0 14px; flex: none; }
+    .page-scroll { padding: 16px 14px 60px; }
+    .row { flex-wrap: wrap; }
+    input[type=range] { width: 100%; max-width: none; }
+  }
+</style>
+</head>
+<body>
+<nav>
+  <button class="btn back" id="back">← Back</button>
+  <button class="tab" data-tab="slideshow"><svg viewBox="0 0 24 24"><path d="M10 8v8l5-4-5-4zm9-5H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z"/></svg>Slideshow</button>
+  <button class="tab" data-tab="photos"><svg viewBox="0 0 24 24"><path d="M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z"/></svg>Photos</button>
+  <button class="tab" data-tab="display"><svg viewBox="0 0 24 24"><path d="M20 15.31 23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/></svg>Screen</button>
+  <button class="tab" data-tab="wifi"><svg viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.237 4.237 0 0 0-6 0zm-4-4 2 2a7.074 7.074 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>WiFi</button>
+  <button class="tab" data-tab="add"><svg viewBox="0 0 24 24"><path d="M3 11h8V3H3v8zm2-6h4v4H5V5zM3 21h8v-8H3v8zm2-6h4v4H5v-4zM13 3v8h8V3h-8zm6 6h-4V5h4v4zM13 13h2v2h-2zM15 15h2v2h-2zM13 17h2v2h-2zM17 17h2v2h-2zM19 19h2v2h-2zM15 19h2v2h-2zM17 13h2v2h-2zM19 15h2v2h-2z"/></svg>Add photos</button>
+  <button class="tab" data-tab="system"><svg viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7A6.995 6.995 0 0 1 7.58 6.58L6.17 5.17A8.932 8.932 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>Frame</button>
+</nav>
+
+<main><div class="page-scroll">
+
+<section id="tab-slideshow">
+  <h1>Slideshow</h1>
+  <div class="card">
+    <div class="row"><div><div class="label">Time per photo</div></div>
+      <div class="stepper"><button data-step="interval:-1">−</button><div class="val" id="v_interval"></div><button data-step="interval:1">+</button></div></div>
+    <div class="row"><div class="label">Transition</div>
+      <div class="seg" data-key="transition">
+        <button data-v="fade">Fade</button><button data-v="slide">Slide</button><button data-v="zoom">Zoom</button><button data-v="kenburns">Ken Burns</button><button data-v="none">None</button></div></div>
+    <div class="row"><div class="label">Transition speed</div>
+      <div class="seg" data-key="transition_ms" data-num="1">
+        <button data-v="600">Fast</button><button data-v="1200">Normal</button><button data-v="2500">Slow</button></div></div>
+    <div class="row"><div class="label">Order</div>
+      <div class="seg" data-key="order"><button data-v="shuffle">Shuffle</button><button data-v="newest">Newest first</button><button data-v="oldest">Oldest first</button></div></div>
+    <div class="row"><div><div class="label">Photo fit</div><div class="hint">Fit shows the whole photo, Fill crops to cover the screen</div></div>
+      <div class="seg" data-key="fit"><button data-v="contain">Fit</button><button data-v="cover">Fill</button></div></div>
+    <div class="row"><div><div class="label">Blurred background</div><div class="hint">Fills the empty space around photos that don't match the screen shape</div></div>
+      <label class="switch"><input type="checkbox" data-key="blur_bg"><span></span></label></div>
+    <div class="row"><div class="label">Show clock</div><label class="switch"><input type="checkbox" data-key="show_clock"><span></span></label></div>
+  </div>
+</section>
+
+<section id="tab-photos">
+  <h1>Photos <span class="muted" id="photoCount"></span></h1>
+  <p class="muted" style="margin:-8px 0 16px;font-size:16px">Tap a photo to show or hide it in the slideshow. Hidden photos aren't deleted.</p>
+  <div class="toolbar" id="photoTools">
+    <button class="btn" id="selMode">Select</button>
+    <button class="btn" id="selAll" hidden>Select all</button>
+    <button class="btn" id="showSel" hidden>Show</button>
+    <button class="btn" id="hideSel" hidden>Hide</button>
+    <button class="btn danger solid" id="delSel" hidden>Delete</button>
+    <label class="btn primary" id="addHere">+ Add photos<input type="file" id="fileInput" accept="image/*" multiple hidden></label>
+  </div>
+  <div class="grid" id="grid"></div>
+</section>
+
+<section id="tab-display">
+  <h1>Screen</h1>
+  <div class="card">
+    <div class="row" id="brightRow"><div><div class="label">Brightness</div><div class="hint" id="brightHint"></div></div>
+      <input type="range" min="5" max="100" step="5" data-key="brightness"></div>
+    <div class="row"><div><div class="label">Screen rotation</div><div class="hint">Rotates the picture on this screen</div></div>
+      <div class="seg" data-key="rotation" data-num="1"><button data-v="0">0°</button><button data-v="90">90°</button><button data-v="180">180°</button><button data-v="270">270°</button></div></div>
+    <div class="row"><div class="label">Turn screen off now</div><button class="btn" id="sleepNow">Sleep</button></div>
+  </div>
+  <h3>Night mode</h3>
+  <div class="card">
+    <div class="row"><div><div class="label">Turn the screen off at night</div><div class="hint">Tap the screen any time to wake it</div></div>
+      <label class="switch"><input type="checkbox" data-key="sleep_enabled"><span></span></label></div>
+    <div class="row"><div class="label">Screen off at</div><div class="timepick" data-time="sleep_start"></div></div>
+    <div class="row"><div class="label">Screen on at</div><div class="timepick" data-time="sleep_end"></div></div>
+    <div class="row"><div class="label">Tap wakes the screen for</div>
+      <div class="seg" data-key="wake_minutes" data-num="1"><button data-v="2">2 min</button><button data-v="10">10 min</button><button data-v="30">30 min</button><button data-v="60">1 hour</button></div></div>
+  </div>
+</section>
+
+<section id="tab-wifi">
+  <h1>WiFi</h1>
+  <div class="card"><div class="status"><div class="dot" id="netDot"></div><div><div class="label" id="netTitle" style="font-size:20px;font-weight:700"></div><div class="muted" id="netSub"></div></div></div></div>
+  <h3 style="display:flex;justify-content:space-between;align-items:center">Available networks <button class="btn" id="rescan" style="min-height:42px">Refresh</button></h3>
+  <div class="card" id="netList"><div class="net muted">Scanning…</div></div>
+  <div style="margin-top:12px"><button class="btn" id="otherNet">Other / hidden network…</button></div>
+  <h3>Saved networks</h3>
+  <div class="card" id="savedList"></div>
+  <h3>Setup hotspot</h3>
+  <div class="card">
+    <div class="row"><div><div class="label">Start setup hotspot</div><div class="hint">The frame does this by itself when it can't find WiFi. Use it to move the frame to a new place.</div></div>
+      <button class="btn" id="hotspotBtn">Start</button></div>
+  </div>
+</section>
+
+<section id="tab-add">
+  <h1>Add photos</h1>
+  <div class="card"><div class="infobox">
+    <div class="polaroid"><img class="qr" id="addQr" alt=""></div>
+    <div><div class="muted">On a phone or computer on the same WiFi, open</div>
+      <div class="big" id="addUrl"></div><div class="muted" id="addAlt" style="margin-top:6px"></div>
+      <div class="muted" style="margin-top:14px">Or scan the code with your phone camera.</div></div>
+  </div></div>
+</section>
+
+<section id="tab-system">
+  <h1>Frame</h1>
+  <div class="card">
+    <div class="row"><div><div class="label">Frame name</div><div class="hint">Shown at the top of the upload page</div></div><input type="text" data-key="device_name" maxlength="32"></div>
+    <div class="row"><div><div class="label">Welcome message</div><div class="hint">Shown on the welcome screen and the upload page</div></div><input type="text" data-key="message" maxlength="140" placeholder="Optional"></div>
+    <div class="row"><div><div class="label">Upload PIN</div><div class="hint">Optional. Other devices need it to upload or change settings.</div></div><input type="text" data-key="upload_pin" maxlength="12" placeholder="No PIN" inputmode="numeric"></div>
+    <div class="row"><div class="label">Setup hotspot name</div><input type="text" data-key="hotspot_ssid" maxlength="32"></div>
+    <div class="row"><div><div class="label">Setup hotspot password</div><div class="hint">Leave empty for an open network (the setup page pops up by itself). Or 8+ characters.</div></div><input type="text" data-key="hotspot_password" maxlength="63" placeholder="Open network"></div>
+  </div>
+  <h3>Status</h3>
+  <div class="card" id="sysInfo"></div>
+  <h3>Power</h3>
+  <div class="card">
+    <div class="row"><div class="label">Restart the display</div><button class="btn" data-sys="restart-display">Restart display</button></div>
+    <div class="row"><div class="label">Restart the frame</div><button class="btn" data-sys="reboot">Reboot</button></div>
+    <div class="row"><div><div class="label">Shut down</div><div class="hint">Wait for the green light to stop blinking before unplugging</div></div><button class="btn danger" data-sys="shutdown">Shut down</button></div>
+  </div>
+</section>
+
+</div></main>
+
+<div class="modal" id="modal"><div class="dialog">
+  <h2 id="mTitle"></h2><div class="muted" id="mBody"></div>
+  <div id="mFields"></div>
+  <div class="actions" id="mActions"></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script src="/static/common.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const qsa = (s, r = document) => [...r.querySelectorAll(s)];
+let S = {}, ST = {}, photos = [], selecting = false, selected = new Set();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
+
+/* ---------- modal ---------- */
+function modal({ title, body = "", fields = "", actions }) {
+  $("mTitle").textContent = title; $("mBody").innerHTML = body; $("mFields").innerHTML = fields;
+  $("mActions").innerHTML = "";
+  actions.forEach(a => {
+    const b = document.createElement("button");
+    b.className = "btn " + (a.cls || ""); b.textContent = a.label;
+    b.onclick = () => { if (a.onClick && a.onClick() === false) return; closeModal(); };
+    $("mActions").appendChild(b);
+  });
+  $("modal").classList.add("show");
+}
+function closeModal() { $("modal").classList.remove("show"); PF.hideKb(); }
+
+/* ---------- tabs ---------- */
+function openTab(name) {
+  if (!$("tab-" + name)) name = "slideshow";
+  qsa("nav .tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  qsa("section").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
+  document.querySelector(".page-scroll").scrollTop = 0;
+  history.replaceState(null, "", "#" + name);
+  if (name === "photos") loadPhotos();
+  if (name === "wifi") scan(true);
+  if (name === "system") loadSys();
+}
+qsa("nav .tab").forEach(b => b.onclick = () => openTab(b.dataset.tab));
+$("back").onclick = () => location.href = PF.isKiosk ? "/frame" : "/";
+$("back").textContent = PF.isKiosk ? "← Photo frame" : "← Upload";
+
+/* ---------- settings binding ---------- */
+let saveT, pending = {};
+function save(key, val) {
+  S[key] = val; pending[key] = val;
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    const p = pending; pending = {};
+    try { await PF.api("/api/settings", { json: p }); toast("Saved"); if ("rotation" in p) PF.applyRotation(p.rotation); }
+    catch (e) { toast("Couldn't save: " + e.message); }
+  }, 400);
+}
+function fmtInterval(s) { return s < 60 ? s + " s" : s < 3600 ? (s / 60) + " min" : (s / 3600) + " h"; }
+const INTERVALS = [3, 5, 8, 10, 15, 20, 30, 45, 60, 120, 300, 600, 1800, 3600];
+
+function render() {
+  qsa(".seg[data-key]").forEach(seg => qsa("button", seg).forEach(b => b.classList.toggle("on", String(S[seg.dataset.key]) === b.dataset.v)));
+  qsa("input[type=checkbox][data-key]").forEach(i => i.checked = !!S[i.dataset.key]);
+  qsa("input[type=range][data-key]").forEach(i => i.value = S[i.dataset.key]);
+  qsa("input[type=text][data-key]").forEach(i => { if (document.activeElement !== i) i.value = (i.dataset.key === "upload_pin" ? "" : (S[i.dataset.key] ?? "")); });
+  const pinInput = document.querySelector('input[data-key=upload_pin]');
+  pinInput.placeholder = S.upload_pin ? "PIN is set (type to change)" : "No PIN";
+  $("v_interval").textContent = fmtInterval(S.interval);
+  qsa(".timepick").forEach(tp => {
+    const [h, m] = (S[tp.dataset.time] || "00:00").split(":");
+    tp.querySelector(".h").value = h; tp.querySelector(".m").value = m;
+  });
+}
+qsa(".seg[data-key]").forEach(seg => qsa("button", seg).forEach(b => b.onclick = () => {
+  save(seg.dataset.key, seg.dataset.num ? Number(b.dataset.v) : b.dataset.v); render();
+}));
+qsa("input[type=checkbox][data-key]").forEach(i => i.onchange = () => save(i.dataset.key, i.checked));
+qsa("input[type=range][data-key]").forEach(i => i.oninput = () => save(i.dataset.key, Number(i.value)));
+qsa("input[type=text][data-key]").forEach(i => i.oninput = () => save(i.dataset.key, i.value));
+qsa("[data-step]").forEach(b => b.onclick = () => {
+  const [, d] = b.dataset.step.split(":");
+  let idx = INTERVALS.findIndex(v => v >= S.interval); if (idx < 0) idx = INTERVALS.length - 1;
+  idx = Math.min(INTERVALS.length - 1, Math.max(0, idx + Number(d)));
+  save("interval", INTERVALS[idx]); render();
+});
+qsa(".timepick").forEach(tp => {
+  const hs = [...Array(24).keys()].map(h => String(h).padStart(2, "0"));
+  const ms = ["00", "15", "30", "45"];
+  tp.innerHTML = `<select class="h">${hs.map(h => `<option>${h}</option>`).join("")}</select><b>:</b><select class="m">${ms.map(m => `<option>${m}</option>`).join("")}</select>`;
+  tp.querySelectorAll("select").forEach(s => s.onchange = () => save(tp.dataset.time, tp.querySelector(".h").value + ":" + tp.querySelector(".m").value));
+});
+
+/* ---------- photos ---------- */
+async function loadPhotos() {
+  const r = await (await fetch("/api/photos")).json();
+  photos = r.photos.slice().reverse();
+  const nHidden = photos.filter(p => p.hidden).length;
+  $("photoCount").textContent = photos.length ? `(${photos.length}${nHidden ? `, ${nHidden} hidden` : ""})` : "";
+  const g = $("grid");
+  if (!photos.length) { g.innerHTML = `<div class="empty-msg">No photos yet. Use “Add photos” to see how to upload from your phone.</div>`; return; }
+  g.innerHTML = photos.map(p => `<div class="thumb${selected.has(p.id) ? " sel" : ""}${p.hidden ? " off" : ""}" data-id="${p.id}"><img loading="lazy" src="/thumb/${p.id}.jpg"><span class="badge">Hidden</span><div class="chk"></div></div>`).join("");
+  qsa(".thumb", g).forEach(t => t.onclick = () => {
+    const id = t.dataset.id;
+    if (!selecting) return preview(id);
+    selected.has(id) ? selected.delete(id) : selected.add(id);
+    t.classList.toggle("sel"); updateSel();
+  });
+}
+function preview(id) {
+  const p = photos.find(x => x.id === id) || {};
+  modal({ title: p.hidden ? "Hidden from slideshow" : "Shown in slideshow", body: `<img src="/thumb/${id}.jpg" style="width:100%;border-radius:12px;margin-top:8px">`,
+    actions: [{ label: "Delete", cls: "danger", onClick: () => { del([id]); } },
+              { label: p.hidden ? "Show in slideshow" : "Hide from slideshow", onClick: () => { setHidden([id], !p.hidden); } },
+              { label: "Close", cls: "primary" }] });
+}
+async function setHidden(ids, hidden) {
+  await PF.api("/api/photos/visibility", { json: { ids, hidden } });
+  toast(hidden ? `Hidden ${ids.length}` : `Showing ${ids.length}`);
+  selected.clear(); selecting = false; updateSel(); loadPhotos();
+}
+function updateSel() {
+  $("grid").classList.toggle("selecting", selecting);
+  $("selMode").textContent = selecting ? "Cancel" : "Select";
+  $("selAll").hidden = !selecting; $("delSel").hidden = !selecting; $("showSel").hidden = !selecting; $("hideSel").hidden = !selecting;
+  $("showSel").disabled = $("hideSel").disabled = !selected.size;
+  $("delSel").textContent = `Delete (${selected.size})`; $("delSel").disabled = !selected.size;
+  $("addHere").hidden = selecting;
+}
+$("selMode").onclick = () => { selecting = !selecting; selected.clear(); qsa(".thumb").forEach(t => t.classList.remove("sel")); updateSel(); };
+$("selAll").onclick = () => { photos.forEach(p => selected.add(p.id)); qsa(".thumb").forEach(t => t.classList.add("sel")); updateSel(); };
+$("showSel").onclick = () => setHidden([...selected], false);
+$("hideSel").onclick = () => setHidden([...selected], true);
+$("delSel").onclick = () => modal({ title: `Delete ${selected.size} photo${selected.size > 1 ? "s" : ""}?`, body: "This can't be undone.",
+  actions: [{ label: "Cancel" }, { label: "Delete", cls: "danger solid", onClick: () => { del([...selected]); } }] });
+async function del(ids) {
+  const r = await PF.api("/api/photos/delete", { json: { ids } });
+  toast(`Deleted ${r.deleted}`); selected.clear(); selecting = false; updateSel(); loadPhotos();
+}
+$("fileInput").onchange = async e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  toast(`Uploading ${files.length}…`);
+  let added = 0;
+  for (let i = 0; i < files.length; i += 5) {
+    const fd = new FormData(); files.slice(i, i + 5).forEach(f => fd.append("files", f));
+    const r = await PF.api("/api/upload", { method: "POST", body: fd }); added += r.added.length;
+  }
+  toast(`Added ${added} photo${added === 1 ? "" : "s"}`); e.target.value = ""; loadPhotos();
+};
+
+/* ---------- display ---------- */
+$("sleepNow").onclick = async () => { await PF.api("/api/sleep", { method: "POST" }); if (PF.isKiosk) location.href = "/frame"; else toast("Screen is off. Tap it to wake."); };
+
+/* ---------- wifi ---------- */
+function bars(sig) { const n = sig > 75 ? 4 : sig > 50 ? 3 : sig > 25 ? 2 : 1; return `<span class="bars">${[1,2,3,4].map(i => `<i class="${i <= n ? "on" : ""}" style="height:${i * 5}px"></i>`).join("")}</span>`; }
+let lastScan = [];
+async function scan(rescan) {
+  try {
+    const r = await (await fetch("/api/wifi/scan?rescan=" + (rescan ? 1 : 0))).json();
+    lastScan = r.networks;
+    const list = $("netList");
+    if (r.error) list.innerHTML = `<div class="net muted">${esc(r.error)}</div>`;
+    else if (!r.networks.length) list.innerHTML = `<div class="net muted">No networks found${r.hotspot ? " (scanning is limited while the setup hotspot is on, use “Other network” if yours is missing)" : ""}</div>`;
+    else {
+      list.innerHTML = r.networks.map((n, i) => `<div class="net" data-i="${i}">${bars(n.signal)}<span class="name">${esc(n.ssid)}</span>${n.active ? '<span class="tag">CONNECTED</span>' : ""}${n.secure ? "🔒" : ""}</div>`).join("");
+      qsa(".net[data-i]", list).forEach(el => el.onclick = () => connectDialog(r.networks[el.dataset.i], r.saved.includes(r.networks[el.dataset.i].ssid)));
+    }
+    const sl = $("savedList");
+    sl.innerHTML = r.saved && r.saved.length ? r.saved.map((s, i) => `<div class="net"><span class="name">${esc(s)}</span><button class="btn danger" data-forget="${i}" style="min-height:44px">Forget</button></div>`).join("")
+      : `<div class="net muted">None</div>`;
+    qsa("[data-forget]", sl).forEach(b => b.onclick = () => {
+      const name = r.saved[b.dataset.forget];
+      modal({ title: `Forget “${name}”?`, body: "The frame won't connect to it automatically any more.", actions: [{ label: "Cancel" },
+        { label: "Forget", cls: "danger solid", onClick: async () => { await PF.api("/api/wifi/forget", { json: { name } }); scan(false); } }] });
+    });
+  } catch (e) {}
+}
+function connectDialog(n, saved) {
+  const needPw = n.secure && !saved;
+  modal({ title: n.ssid, body: saved ? "This network is saved. Leave the password empty to use the saved one." : (n.secure ? "Enter the WiFi password" : "Open network"),
+    fields: n.secure ? `<input type="password" id="pw" placeholder="Password" autocomplete="off"><label style="display:flex;gap:10px;align-items:center;margin-top:12px;font-size:16px"><input type="checkbox" id="showPw" style="width:24px;height:24px"> Show password</label>` : "",
+    actions: [{ label: "Cancel" }, { label: "Connect", cls: "primary", onClick: () => {
+      const pw = $("pw") ? $("pw").value : "";
+      if (needPw && pw.length < 8) { toast("WiFi passwords are at least 8 characters"); return false; }
+      doConnect(n.ssid, pw, false);
+    } }] });
+  const sp = $("showPw"); if (sp) sp.onchange = () => $("pw").type = sp.checked ? "text" : "password";
+  if ($("pw")) setTimeout(() => $("pw").focus(), 100);
+}
+$("otherNet").onclick = () => modal({ title: "Other network",
+  fields: `<input type="text" id="ossid" placeholder="Network name (SSID)" autocomplete="off"><input type="password" id="opw" placeholder="Password (empty if open)" autocomplete="off">`,
+  actions: [{ label: "Cancel" }, { label: "Connect", cls: "primary", onClick: () => {
+    const s = $("ossid").value.trim(); if (!s) { toast("Enter the network name"); return false; }
+    doConnect(s, $("opw").value, true);
+  } }] });
+async function doConnect(ssid, password, hidden) {
+  await PF.api("/api/wifi/connect", { json: { ssid, password, hidden } });
+  const viaHotspot = ST.network && ST.network.mode === "hotspot" && !PF.isKiosk;
+  modal({ title: `Connecting to ${ssid}…`, body: viaHotspot
+    ? "Your phone will lose its connection to the frame now. Reconnect your phone to your home WiFi; the frame's screen will show the new address in about a minute. If it fails, the setup network comes back."
+    : "This can take up to a minute.", actions: [{ label: "OK", cls: "primary" }] });
+}
+$("rescan").onclick = () => { $("netList").innerHTML = `<div class="net muted">Scanning…</div>`; scan(true); };
+const startHotspot = () => modal({ title: "Start setup hotspot?", body: "The frame will disconnect from WiFi and create the network shown on its screen, so you can set it up from a phone.",
+  actions: [{ label: "Cancel" }, { label: "Start", cls: "primary", onClick: async () => { await PF.api("/api/wifi/hotspot", { json: { on: true } }); toast("Starting hotspot…"); } }] });
+
+let lastResultTime = 0;
+function renderNet(n) {
+  const dot = $("netDot"); dot.className = "dot";
+  if (n.mode === "connected") { dot.classList.add("ok"); $("netTitle").textContent = n.ssid ? `Connected to ${n.ssid}` : (n.via === "ethernet" ? "Connected by cable" : "Connected"); $("netSub").textContent = `IP address ${n.ip}`; }
+  else if (n.mode === "hotspot") { dot.classList.add("warn"); $("netTitle").textContent = `Setup hotspot “${n.hotspot_ssid}” is on`; $("netSub").textContent = "Pick your home WiFi below"; }
+  else if (n.mode === "connecting") { dot.classList.add("warn"); $("netTitle").textContent = "Connecting…"; $("netSub").textContent = ""; }
+  else { dot.classList.add("bad"); $("netTitle").textContent = "Not connected"; $("netSub").textContent = "The setup hotspot starts automatically shortly"; }
+  $("hotspotBtn").textContent = n.mode === "hotspot" ? "Try saved WiFi" : "Start";
+  $("hotspotBtn").onclick = n.mode === "hotspot"
+    ? async () => { await PF.api("/api/wifi/hotspot", { json: { on: false } }); toast("Trying saved networks…"); }
+    : startHotspot;
+  const cr = n.connect_result;
+  if (cr && cr.ok !== null && cr.time > lastResultTime) {
+    if (lastResultTime) { toast(cr.ok ? `Connected to ${cr.ssid}` : `Couldn't connect: ${cr.message}`); if (cr.ok) { closeModal(); scan(false); } }
+    lastResultTime = cr.time;
+  }
+  const short = n.url.replace("http://", "").replace(/\/$/, "");
+  $("addUrl").textContent = short;
+  $("addAlt").textContent = n.mode === "hotspot" ? `First join WiFi “${n.hotspot_ssid}”` : "or " + n.hostname_url.replace("http://", "").replace(/\/$/, "");
+  if ($("addQr").dataset.u !== n.url) { $("addQr").src = PF.qr(n.url); $("addQr").dataset.u = n.url; }
+}
+
+/* ---------- system ---------- */
+async function loadSys() {
+  const r = await (await fetch("/api/system/info")).json();
+  $("sysInfo").innerHTML = [["Photos", r.photos], ["Free space", `${r.disk_free_gb} GB of ${r.disk_total_gb} GB`], ["Temperature", r.temperature || "n/a"], ["Up for", r.uptime], ["Network name", r.hostname + ".local"]]
+    .map(([k, v]) => `<div class="row"><div class="label">${k}</div><div class="muted" style="font-size:18px">${esc(v)}</div></div>`).join("");
+}
+qsa("[data-sys]").forEach(b => b.onclick = () => {
+  const a = b.dataset.sys, label = b.textContent;
+  modal({ title: label + "?", actions: [{ label: "Cancel" }, { label, cls: a === "shutdown" ? "danger solid" : "primary", onClick: async () => { await PF.api("/api/system/" + a, { method: "POST" }); toast(label + "…"); } }] });
+});
+
+/* ---------- state polling ---------- */
+async function poll() {
+  try {
+    const st = await (await fetch("/api/state")).json(); ST = st;
+    if (!Object.keys(S).length || !Object.keys(pending).length && st.settings_version !== poll.v) {
+      S = st.settings; poll.v = st.settings_version;
+      render();
+      PF.applyRotation(S.rotation);
+    }
+    $("brightRow").style.opacity = st.backlight ? 1 : .5;
+    $("brightHint").textContent = st.backlight ? "" : "This screen doesn't support brightness control";
+    renderNet(st.network);
+  } catch (e) {}
+  setTimeout(poll, 3000);
+}
+
+/* Go back to the slideshow after 3 idle minutes on the frame itself */
+if (PF.isKiosk) {
+  let idle; const reset = () => { clearTimeout(idle); idle = setTimeout(() => location.href = "/frame", 180000); };
+  ["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, reset)); reset();
+}
+
+PF.enableKeyboard();
+openTab((location.hash || "#slideshow").slice(1));
+window.addEventListener("hashchange", () => openTab(location.hash.slice(1)));
+poll();
+</script>
+</body>
+</html>

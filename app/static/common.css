@@ -1,0 +1,51 @@
+@font-face { font-family: "Nunito"; src: url("/static/fonts/nunito.ttf") format("truetype"); font-weight: 200 1000; font-display: swap; }
+
+:root {
+  /* clean, light palette with one calm accent */
+  --bg: #f6f5f2; --panel: #ffffff; --panel2: #efede8; --line: #e3e0d9;
+  --text: #2b2d31; --muted: #767a82; --accent: #2f7a8c; --accent2: #256372;
+  --danger: #c4493a; --ok: #3f9b6e; --gold: #e0a43b; --radius: 18px;
+  --sans: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 6px 20px rgba(0,0,0,.05);
+  color-scheme: light;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); }
+h1, h2 { font-weight: 800; letter-spacing: -.01em; }
+button, input, select { font: inherit; color: inherit; }
+
+/* rotation for the Pi's own screen */
+html.rot90 body, html.rot270 body { position: fixed; top: 0; left: 0; width: 100vh; height: 100vw; transform-origin: top left; }
+html.rot90 body { transform: rotate(90deg) translateY(-100%); }
+html.rot270 body { transform: rotate(-90deg) translateX(-100%); }
+html.rot180 body { position: fixed; inset: 0; transform: rotate(180deg); }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 54px; padding: 0 24px; border-radius: 999px; border: 2px solid var(--line);
+  background: var(--panel); cursor: pointer; font-size: 18px; font-weight: 700; user-select: none; color: var(--text); }
+.btn:active { transform: scale(.97); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.btn.danger.solid { background: var(--danger); color: #fff; }
+.btn:disabled { opacity: .45; }
+
+/* on-screen keyboard */
+.osk { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; background: #e9e7e2; border-top: 1px solid var(--line);
+  padding: 8px; display: none; flex-direction: column; gap: 6px; }
+.osk.show { display: flex; }
+body.osk-open .page-scroll { padding-bottom: 300px; }
+.osk-row { display: flex; gap: 6px; justify-content: center; }
+.osk-key { flex: 1 1 0; max-width: 90px; height: 50px; border-radius: 12px; border: none; background: #fffcf7;
+  font-size: 22px; color: var(--text); box-shadow: 0 1px 0 #cfccc4; font-family: var(--sans); }
+.osk-key:active, .osk-key.on { background: var(--accent); color: #fff; }
+.osk-wide { max-width: 130px; flex-grow: 1.5; font-size: 18px; }
+.osk-space { max-width: 420px; flex-grow: 5; }
+
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0;
+  background: var(--text); color: #fff; padding: 14px 24px; border-radius: 999px; font-weight: 700; z-index: 2000;
+  transition: .25s; pointer-events: none; max-width: 90%; text-align: center; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+[hidden] { display: none !important; }
+
+/* white card for QR codes */
+.polaroid { background: #fff; padding: 12px; border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.12); display: inline-flex; }

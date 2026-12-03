@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add photos</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  body { min-height: 100%; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 22px 18px 60px; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; gap: 12px; }
+  header h1 { font-size: 30px; margin: 2px 0 0; line-height: 1.1; }
+  header a { color: var(--muted); text-decoration: none; font-weight: 700; font-size: 15px; border: 2px solid var(--line); border-radius: 999px; padding: 6px 14px; white-space: nowrap; background: var(--panel); }
+  .note { font-size: 17px; margin: -4px 0 16px; color: var(--text); padding-left: 12px; border-left: 4px solid var(--accent); }
+  .drop { border: 2px dashed #cfcbc2; border-radius: 28px; padding: 36px 20px 30px; text-align: center; background: var(--panel); cursor: pointer; transition: .2s; display: block; box-shadow: var(--shadow); }
+  .drop.over { border-color: var(--accent); background: #eef6f8; }
+  .drop .icon { width: 56px; height: 56px; fill: var(--accent); }
+  .drop h2 { margin: 12px 0 6px; font-size: 26px; }
+  .drop p { margin: 0 0 18px; color: var(--muted); font-size: 17px; }
+  .drop .btn { pointer-events: none; }
+  .progress { margin-top: 18px; display: none; }
+  .progress.show { display: block; }
+  .bar { height: 14px; background: var(--panel2); border-radius: 999px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; border-radius: 999px; }
+  .ptext { margin-top: 8px; color: var(--muted); font-weight: 700; }
+  h3 { margin: 30px 0 12px; color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .grid img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--panel2); border-radius: 12px; }
+  .notice { background: #fff1d6; border: 2px solid #f0d49a; padding: 16px 18px; border-radius: 18px; margin-bottom: 18px; font-weight: 600; }
+  .notice a { color: var(--accent2); font-weight: 800; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div><h1 id="title">Our Photo Frame</h1></div><a href="/settings">⚙ Settings</a></header>
+  <div class="note" id="note" hidden></div>
+  <div class="notice" id="hsNotice" hidden>The frame isn't on your WiFi yet. <a href="/setup">Set up WiFi</a></div>
+  <label class="drop" id="drop">
+    <svg class="icon" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+    <h2>Upload photos</h2>
+    <p>Choose one or more photos. They appear on the frame right away.</p>
+    <span class="btn primary">Choose photos</span>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+  </label>
+  <div class="progress" id="prog"><div class="bar"><i id="barI"></i></div><div class="ptext" id="ptext"></div></div>
+  <h3 id="recentH">Recently added</h3>
+  <div class="grid" id="grid"></div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/static/common.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+
+async function refresh() {
+  const st = await (await fetch("/api/state")).json();
+  $("title").textContent = st.settings.device_name || "Our Photo Frame";
+  document.title = "Add photos · " + $("title").textContent;
+  $("note").hidden = !st.settings.message; $("note").textContent = st.settings.message || "";
+  $("hsNotice").hidden = st.network.mode !== "hotspot";
+  const r = await (await fetch("/api/photos")).json();
+  const list = r.photos.slice().reverse().slice(0, 60);
+  $("recentH").textContent = r.photos.length ? `Photos on the frame (${r.photos.length})` : "No photos on the frame yet";
+  $("grid").innerHTML = list.map(p => `<img loading="lazy" src="/thumb/${p.id}.jpg">`).join("");
+}
+
+function send(fd) {  // XHR so we get upload progress
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/upload");
+    x.setRequestHeader("X-PIN", PF.pin());
+    x.upload.onprogress = e => send.onprog && send.onprog(e.loaded, e.total);
+    x.onload = () => x.status === 401 ? rej(new Error("pin")) : x.status >= 400 ? rej(new Error("Upload failed (" + x.status + ")")) : res(JSON.parse(x.responseText));
+    x.onerror = () => rej(new Error("Network error"));
+    x.send(fd);
+  });
+}
+
+async function upload(files) {
+  files = files.filter(f => f.type.startsWith("image/") || /\.(heic|heif)$/i.test(f.name));
+  if (!files.length) return;
+  $("prog").classList.add("show");
+  const total = files.reduce((a, f) => a + f.size, 0);
+  let doneBytes = 0, added = 0, dup = 0, errs = [];
+  const BATCH = 4;
+  for (let i = 0; i < files.length; i += BATCH) {
+    const chunk = files.slice(i, i + BATCH);
+    const fd = new FormData(); chunk.forEach(f => fd.append("files", f));
+    send.onprog = (l) => { $("barI").style.width = Math.min(100, (doneBytes + l) / total * 100) + "%"; };
+    $("ptext").textContent = `Uploading ${Math.min(i + BATCH, files.length)} of ${files.length}…`;
+    try {
+      const r = await send(fd);
+      added += r.added.length; dup += r.duplicates; errs.push(...r.errors);
+    } catch (e) {
+      if (e.message === "pin") {
+        const p = prompt("This frame has a PIN. Enter it to upload:");
+        if (p === null) break;
+        PF.setPin(p); i -= BATCH; continue;
+      }
+      errs.push(e.message);
+    }
+    doneBytes += chunk.reduce((a, f) => a + f.size, 0);
+  }
+  $("barI").style.width = "100%";
+  $("ptext").textContent = `Added ${added} photo${added === 1 ? "" : "s"}` + (dup ? `, ${dup} already on the frame` : "") + (errs.length ? `. ${errs.length} failed.` : ".");
+  if (errs.length) console.warn(errs);
+  toast(added ? "Uploaded. They're on the frame now." : "Those photos are already on the frame");
+  refresh();
+}
+
+$("file").onchange = e => { upload([...e.target.files]); e.target.value = ""; };
+const drop = $("drop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => upload([...e.dataTransfer.files]));
+refresh();
+</script>
+</body>
+</html>

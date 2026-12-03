@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up your photo frame</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  .wrap { max-width: 520px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 30px; margin: 4px 0 8px; line-height: 1.15; }
+  .lead { color: var(--muted); font-size: 18px; margin: 0 0 22px; line-height: 1.45; }
+  .nets { display: flex; flex-direction: column; gap: 10px; }
+  .net { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 16px 18px; font-size: 19px; font-weight: 700; cursor: pointer; box-shadow: var(--shadow); text-align: left; width: 100%; }
+  .net:active { transform: scale(.98); }
+  .net .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .net .lock { opacity: .55; font-size: 16px; }
+  .bars { display: flex; gap: 2px; align-items: flex-end; height: 20px; }
+  .bars i { width: 5px; background: #d9d6cf; border-radius: 2px; }
+  .bars i.on { background: var(--accent); }
+  .other { background: none; border: 2px dashed var(--line); box-shadow: none; color: var(--muted); font-weight: 600; justify-content: center; }
+  .card { background: var(--panel); border: 2px solid var(--line); border-radius: 22px; padding: 22px; box-shadow: var(--shadow); }
+  label { display: block; font-weight: 700; margin: 14px 0 6px; }
+  input[type=text], input[type=password] { width: 100%; font-size: 19px; padding: 14px 16px; border-radius: 14px; border: 2px solid var(--line); background: #fff; }
+  input:focus { outline: none; border-color: var(--accent); }
+  .row { display: flex; gap: 10px; margin-top: 20px; }
+  .row .btn { flex: 1; }
+  .show { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: var(--muted); font-weight: 600; }
+  .show input { width: 22px; height: 22px; accent-color: var(--accent); }
+  ol { padding: 0; margin: 18px 0 0; list-style: none; counter-reset: s; }
+  ol li { counter-increment: s; position: relative; padding: 0 0 18px 50px; font-size: 18px; line-height: 1.45; }
+  ol li::before { content: counter(s); position: absolute; left: 0; top: -2px; width: 36px; height: 36px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .big-emoji { font-size: 54px; line-height: 1; }
+  .muted { color: var(--muted); }
+  [data-step] { display: none; }
+  [data-step].on { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div data-step="pick" class="on">
+    <h1>Set up WiFi</h1>
+    <p class="lead">Choose the WiFi network the photo frame should use.</p>
+    <div class="nets" id="nets"><div class="muted">Looking for WiFi networks…</div></div>
+  </div>
+
+  <div data-step="pw">
+    <h1 id="pwTitle"></h1>
+    <div class="card">
+      <div id="ssidBox" hidden><label for="ssid">WiFi name</label><input type="text" id="ssid" autocomplete="off" autocapitalize="none"></div>
+      <label for="pw" id="pwLabel">WiFi password</label>
+      <input type="password" id="pw" autocomplete="off" autocapitalize="none" placeholder="Leave empty if there's no password">
+      <label class="show"><input type="checkbox" id="showPw"> Show password</label>
+      <div class="row"><button class="btn" id="backBtn">Back</button><button class="btn primary" id="goBtn">Connect</button></div>
+    </div>
+  </div>
+
+  <div data-step="done">
+    <h1>Connecting to <span id="doneSsid"></span>…</h1>
+    <p class="lead">Here's what happens next:</p>
+    <div class="card">
+      <ol>
+        <li>Your phone will disconnect from the setup network in a few seconds and this page will close. That's expected.</li>
+        <li>Make sure your phone is back on <b id="doneSsid2"></b>.</li>
+        <li>In about a minute the frame shows a QR code. <b>Scan it with your camera</b> to upload photos.</li>
+      </ol>
+      <p class="muted" style="margin:0">If the password was wrong, the setup network comes back so you can try again.</p>
+    </div>
+  </div>
+
+</div>
+<script src="/static/common.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let chosen = null;
+function go(step) { document.querySelectorAll("[data-step]").forEach(e => e.classList.toggle("on", e.dataset.step === step)); window.scrollTo(0, 0); }
+function bars(sig) { const n = sig > 75 ? 4 : sig > 50 ? 3 : sig > 25 ? 2 : 1; return `<span class="bars">${[1,2,3,4].map(i => `<i class="${i <= n ? "on" : ""}" style="height:${i * 5}px"></i>`).join("")}</span>`; }
+
+async function load() {
+  let nets = [];
+  try { nets = (await (await fetch("/api/wifi/scan?rescan=0")).json()).networks || []; } catch (e) {}
+  $("nets").innerHTML = nets.map((n, i) => `<button class="net" data-i="${i}">${bars(n.signal)}<span class="name">${esc(n.ssid)}</span>${n.secure ? '<span class="lock">🔒</span>' : ""}</button>`).join("")
+    + `<button class="net other" id="other">My WiFi isn't listed</button>`;
+  document.querySelectorAll(".net[data-i]").forEach(b => b.onclick = () => pick(nets[b.dataset.i]));
+  $("other").onclick = () => pick(null);
+}
+function pick(n) {
+  chosen = n;
+  $("ssidBox").hidden = !!n;
+  $("pwTitle").textContent = n ? n.ssid : "Enter network name";
+  $("pw").value = ""; $("ssid").value = "";
+  go("pw");
+  setTimeout(() => (n ? $("pw") : $("ssid")).focus(), 100);
+}
+$("showPw").onchange = e => $("pw").type = e.target.checked ? "text" : "password";
+$("backBtn").onclick = () => go("pick");
+$("goBtn").onclick = async () => {
+  const ssid = chosen ? chosen.ssid : $("ssid").value.trim();
+  const password = $("pw").value;
+  if (!ssid) return $("ssid").focus();
+  if (password && password.length < 8) { alert("WiFi passwords are at least 8 characters. Please check it."); return; }
+  $("goBtn").disabled = true;
+  $("doneSsid").textContent = $("doneSsid2").textContent = ssid;
+  try { await PF.api("/api/wifi/connect", { json: { ssid, password, hidden: !chosen } }); } catch (e) {}
+  go("done");
+};
+load();
+</script>
+</body>
+</html>

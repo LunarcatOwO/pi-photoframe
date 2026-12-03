@@ -1,0 +1,6 @@
+// Let the PhotoFrame service manage WiFi through NetworkManager.
+polkit.addRule(function(action, subject) {
+  if (action.id.indexOf("org.freedesktop.NetworkManager.") == 0 && subject.user == "__USER__") {
+    return polkit.Result.YES;
+  }
+});
