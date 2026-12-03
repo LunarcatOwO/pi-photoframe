@@ -80,6 +80,13 @@
   .dialog input { width: 100%; margin-top: 10px; }
   body.osk-open .modal { align-items: flex-start; padding-top: 20px; }
 
+  .faq details { border-bottom: 1px solid var(--line); }
+  .faq details:last-child { border-bottom: none; }
+  .faq summary { padding: 20px 22px; font-size: 19px; font-weight: 800; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+  .faq summary::after { content: "+"; color: var(--accent); font-size: 26px; line-height: 1; }
+  .faq details[open] summary::after { content: "−"; }
+  .faq p { margin: 0; padding: 0 22px 20px; font-size: 17px; line-height: 1.5; color: var(--muted); }
+  body.kiosk .remote-only, body:not(.kiosk) .kiosk-only { display: none !important; }
   @media (max-width: 760px) {
     body { flex-direction: column; }
     nav { width: 100%; flex-direction: row; overflow-x: auto; padding: 8px; border-right: none; border-bottom: 1px solid var(--line); }
@@ -95,11 +102,11 @@
 <body>
 <nav>
   <button class="btn back" id="back">← Back</button>
-  <button class="tab" data-tab="slideshow"><svg viewBox="0 0 24 24"><path d="M10 8v8l5-4-5-4zm9-5H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z"/></svg>Slideshow</button>
   <button class="tab" data-tab="photos"><svg viewBox="0 0 24 24"><path d="M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z"/></svg>Photos</button>
+  <button class="tab" data-tab="slideshow"><svg viewBox="0 0 24 24"><path d="M10 8v8l5-4-5-4zm9-5H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z"/></svg>Slideshow</button>
   <button class="tab" data-tab="display"><svg viewBox="0 0 24 24"><path d="M20 15.31 23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/></svg>Screen</button>
   <button class="tab" data-tab="wifi"><svg viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.237 4.237 0 0 0-6 0zm-4-4 2 2a7.074 7.074 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>WiFi</button>
-  <button class="tab" data-tab="add"><svg viewBox="0 0 24 24"><path d="M3 11h8V3H3v8zm2-6h4v4H5V5zM3 21h8v-8H3v8zm2-6h4v4H5v-4zM13 3v8h8V3h-8zm6 6h-4V5h4v4zM13 13h2v2h-2zM15 15h2v2h-2zM13 17h2v2h-2zM17 17h2v2h-2zM19 19h2v2h-2zM15 19h2v2h-2zM17 13h2v2h-2zM19 15h2v2h-2z"/></svg>Add photos</button>
+  <button class="tab" data-tab="help"><svg viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></svg>Help</button>
   <button class="tab" data-tab="system"><svg viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7A6.995 6.995 0 0 1 7.58 6.58L6.17 5.17A8.932 8.932 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>Frame</button>
 </nav>
 
@@ -128,14 +135,20 @@
 
 <section id="tab-photos">
   <h1>Photos <span class="muted" id="photoCount"></span></h1>
-  <p class="muted" style="margin:-8px 0 16px;font-size:16px">Tap a photo to show or hide it in the slideshow. Hidden photos aren't deleted.</p>
+  <div class="card kiosk-only" style="margin-bottom:20px"><div class="infobox">
+    <div class="polaroid"><img class="qr" id="addQr" alt=""></div>
+    <div><div class="label" style="font-size:22px;font-weight:800">Add photos from your phone</div>
+      <div class="muted" style="margin-top:6px;font-size:17px">Scan the code with your phone camera, or open</div>
+      <div class="big" id="addUrl" style="margin-top:4px"></div><div class="muted" id="addAlt" style="margin-top:6px"></div></div>
+  </div></div>
+  <p class="muted" style="margin:0 0 16px;font-size:17px">Tap a photo to hide it from the slideshow (it isn't deleted) or to delete it.</p>
   <div class="toolbar" id="photoTools">
     <button class="btn" id="selMode">Select</button>
     <button class="btn" id="selAll" hidden>Select all</button>
     <button class="btn" id="showSel" hidden>Show</button>
     <button class="btn" id="hideSel" hidden>Hide</button>
     <button class="btn danger solid" id="delSel" hidden>Delete</button>
-    <label class="btn primary" id="addHere">+ Add photos<input type="file" id="fileInput" accept="image/*" multiple hidden></label>
+    <label class="btn primary remote-only" id="addHere">Upload from this device<input type="file" id="fileInput" accept="image/*" multiple hidden></label>
   </div>
   <div class="grid" id="grid"></div>
 </section>
@@ -147,7 +160,7 @@
       <input type="range" min="5" max="100" step="5" data-key="brightness"></div>
     <div class="row"><div><div class="label">Screen rotation</div><div class="hint">Rotates the picture on this screen</div></div>
       <div class="seg" data-key="rotation" data-num="1"><button data-v="0">0°</button><button data-v="90">90°</button><button data-v="180">180°</button><button data-v="270">270°</button></div></div>
-    <div class="row"><div class="label">Turn screen off now</div><button class="btn" id="sleepNow">Sleep</button></div>
+    <div class="row"><div class="label">Turn screen off now</div><button class="btn" id="sleepNow">Turn off</button></div>
   </div>
   <h3>Night mode</h3>
   <div class="card">
@@ -175,14 +188,16 @@
   </div>
 </section>
 
-<section id="tab-add">
-  <h1>Add photos</h1>
-  <div class="card"><div class="infobox">
-    <div class="polaroid"><img class="qr" id="addQr" alt=""></div>
-    <div><div class="muted">On a phone or computer on the same WiFi, open</div>
-      <div class="big" id="addUrl"></div><div class="muted" id="addAlt" style="margin-top:6px"></div>
-      <div class="muted" style="margin-top:14px">Or scan the code with your phone camera.</div></div>
-  </div></div>
+<section id="tab-help">
+  <h1>Help</h1>
+  <div class="card faq">
+    <details open><summary>How do I add photos?</summary><p>Tap the slideshow, then <b>Add photos</b>. Scan the code with your phone camera and choose photos. Your phone needs to be on the same WiFi as the frame.</p></details>
+    <details><summary>How do I find the upload page again on my phone?</summary><p>Scan the code again, or save the upload page to your home screen. The upload page shows how the first time you open it.</p></details>
+    <details><summary>How do I stop a photo from showing?</summary><p>Open <b>Photos</b>, tap the photo and choose <b>Hide from slideshow</b>. You can show it again the same way.</p></details>
+    <details><summary>The frame moved to a new home or the WiFi changed</summary><p>Just turn it on. If it can't find the old WiFi, it shows setup steps on the screen within about a minute. You can also go to <b>WiFi</b> here and pick a network.</p></details>
+    <details><summary>The screen is black</summary><p>It may be in night mode. Tap the screen to wake it. You can change the times under <b>Screen</b>.</p></details>
+    <details><summary>Something looks stuck</summary><p>Go to <b>Frame</b> and tap <b>Reboot</b>, or unplug the frame for 10 seconds and plug it back in. Your photos are kept.</p></details>
+  </div>
 </section>
 
 <section id="tab-system">
@@ -238,7 +253,7 @@ function closeModal() { $("modal").classList.remove("show"); PF.hideKb(); }
 
 /* ---------- tabs ---------- */
 function openTab(name) {
-  if (!$("tab-" + name)) name = "slideshow";
+  if (!$("tab-" + name)) name = "photos";
   qsa("nav .tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   qsa("section").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
   document.querySelector(".page-scroll").scrollTop = 0;
@@ -249,7 +264,8 @@ function openTab(name) {
 }
 qsa("nav .tab").forEach(b => b.onclick = () => openTab(b.dataset.tab));
 $("back").onclick = () => location.href = PF.isKiosk ? "/frame" : "/";
-$("back").textContent = PF.isKiosk ? "← Photo frame" : "← Upload";
+$("back").textContent = PF.isKiosk ? "← Slideshow" : "← Upload page";
+if (PF.isKiosk) document.body.classList.add("kiosk");
 
 /* ---------- settings binding ---------- */
 let saveT, pending = {};
@@ -466,7 +482,7 @@ if (PF.isKiosk) {
 }
 
 PF.enableKeyboard();
-openTab((location.hash || "#slideshow").slice(1));
+openTab((location.hash || "#photos").slice(1));
 window.addEventListener("hashchange", () => openTab(location.hash.slice(1)));
 poll();
 </script>

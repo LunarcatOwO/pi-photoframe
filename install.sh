@@ -98,5 +98,15 @@ systemctl restart polkit 2>/dev/null || true
 systemctl restart photoframe.service
 
 echo
-echo "PhotoFrame is installed. Reboot to start it:   sudo reboot"
-echo "After that, upload photos from a phone at http://$(hostname).local/ (the address is also shown on the frame)."
+echo "All done! The photo frame starts by itself every time the Pi turns on."
+echo "Upload photos from a phone at http://$(hostname).local/ (the frame also shows a code to scan)."
+echo
+if [ -t 0 ] && [ -z "${PF_NO_REBOOT:-}" ]; then
+  read -r -p "Restart now to start the photo frame? [Y/n] " answer || answer=n
+  case "$answer" in
+    n|N|no|No) echo "OK. Run 'sudo reboot' when you're ready." ;;
+    *) echo "Restarting..."; reboot ;;
+  esac
+else
+  echo "Run 'sudo reboot' to start the photo frame."
+fi
