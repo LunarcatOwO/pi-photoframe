@@ -4,24 +4,26 @@ Turns a Raspberry Pi with a touchscreen into a photo frame that:
 
 - **Boots straight into a fullscreen slideshow.** Nothing to click, and it recovers by itself if the browser ever crashes.
 - **Takes uploads over WiFi.** Open the address shown on the frame (or scan its QR code) from any phone or computer on the same WiFi, then pick photos. New photos appear on the frame right away. Duplicates are skipped and phone photos are rotated the right way up.
-- **Has a full touch settings screen.** Tap the frame, then the ⚙ button:
+- **Has a full touch settings screen.** Tap the frame, then **Settings**:
   - **Slideshow:** time per photo, transition (fade, slide, zoom, Ken Burns, none), speed, shuffle or newest/oldest first, fit or fill, blurred background, clock
-  - **Photos:** choose which photos appear in the slideshow (hide/show without deleting), browse, delete, add
+  - **Photos:** the upload QR code, plus choosing which photos appear in the slideshow (hide/show without deleting) and deleting
   - **Screen:** brightness, screen rotation, sleep now, night schedule (screen off/on times; a tap wakes it)
   - **WiFi:** scan, connect (with an on-screen keyboard), hidden networks, forget saved networks, start the setup hotspot
-  - **Add photos:** upload address + QR code
+  - **Help:** short answers to common questions, readable right on the frame
   - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, temperature/disk/uptime, restart display, reboot, shut down
 - **Sets up WiFi on first boot.** If the frame can't reach any WiFi, it starts an open network called **PhotoFrame-Setup** (no password). Join it on a phone and a "sign in to network" page pops up by itself, just like hotel WiFi. Pick your home WiFi, type its password, and the frame connects. It then shows a QR code for adding photos. You can also set up WiFi straight on the touchscreen.
 - **Survives power cuts.** If the router comes back slower than the Pi, the frame keeps retrying your saved WiFi every 5 minutes while nobody is using the setup hotspot.
 
-Settings work the same from a phone: open the upload page and tap **Settings**.
+Settings work the same from a phone: open the upload page and tap **Manage photos**.
 
 | | |
 |---|---|
-| ![Slideshow](docs/screenshots/07-slideshow.png) | ![Upload from a phone](docs/screenshots/06-phone-upload.png) |
-| ![First boot WiFi setup](docs/screenshots/01-first-boot-join-setup-wifi.png) | ![Choose which photos show](docs/screenshots/11-settings-photos.png) |
+| ![Slideshow controls](docs/screenshots/08-tap-controls.png) | ![Upload from a phone](docs/screenshots/06-phone-upload.png) |
+| ![First boot WiFi setup](docs/screenshots/01-first-boot-join-setup-wifi.png) | ![Choose which photos show](docs/screenshots/10-settings-photos.png) |
 
 More in [docs/screenshots](docs/screenshots).
+
+**Giving it as a gift?** Print [docs/QUICK-GUIDE.md](docs/QUICK-GUIDE.md) and put it in the box. It's a one-page guide for whoever receives the frame.
 
 ---
 
@@ -69,8 +71,9 @@ On the Pi:
 unzip photoframe.zip    # skip this step if you used git clone
 cd photoframe   # or: cd pi-photoframe if you used git clone
 sudo ./install.sh
-sudo reboot
 ```
+
+At the end it asks whether to restart. Say yes and the frame starts.
 
 The install takes about 5–10 minutes. Most of that is downloading Chromium. After the reboot the frame starts by itself every time the Pi powers on.
 
@@ -83,7 +86,7 @@ sudo WIFI_COUNTRY=US PF_HOSTNAME=livingroom ./install.sh
 ## 4. Use it
 
 - **Name and welcome message:** under Settings → Frame you can rename the frame and add an optional welcome message. Both show on the welcome screen and the upload page.
-- **Add photos:** the frame shows its address (for example `http://192.168.1.42` or `http://photoframe.local`) and a QR code. Point your phone camera at the code (your phone must be on the same WiFi as the frame) and tap **Choose photos**. Tap the frame and the 📷+ button any time to see the code again.
+- **Add photos:** the frame shows its address (for example `http://192.168.1.42` or `http://photoframe.local`) and a QR code. Point your phone camera at the code (your phone must be on the same WiFi as the frame) and tap **Choose photos**. Tap the frame and then **Add photos** any time to see the code again.
 - **Controls:** tap the frame for ◀ ⏯ ▶, Add photos and ⚙ Settings. Swipe left or right to change photos.
 - **Settings close themselves:** after 3 minutes with nobody touching the screen, the frame goes back to the slideshow.
 - **Moving the frame to a new place:** it starts the setup hotspot by itself when it can't find your old WiFi. You can also go to Settings → WiFi → Start setup hotspot.

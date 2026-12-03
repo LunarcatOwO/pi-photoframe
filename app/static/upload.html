@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Add photos</title>
 <link rel="stylesheet" href="/static/common.css">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="icon" href="/static/icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Photo Frame">
+<meta name="theme-color" content="#2f7a8c">
 <style>
   body { min-height: 100%; }
   .wrap { max-width: 640px; margin: 0 auto; padding: 22px 18px 60px; }
@@ -28,11 +33,16 @@
   .grid img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--panel2); border-radius: 12px; }
   .notice { background: #fff1d6; border: 2px solid #f0d49a; padding: 16px 18px; border-radius: 18px; margin-bottom: 18px; font-weight: 600; }
   .notice a { color: var(--accent2); font-weight: 800; }
+  .tip { display: flex; gap: 14px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; margin: 18px 0 0; box-shadow: var(--shadow); }
+  .tip img { width: 44px; height: 44px; border-radius: 10px; flex: none; }
+  .tip b { display: block; font-size: 17px; margin-bottom: 4px; }
+  .tip span { color: var(--muted); font-size: 16px; line-height: 1.45; }
+  .tip button { margin-top: 10px; min-height: 42px; font-size: 16px; padding: 0 18px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><div><h1 id="title">Our Photo Frame</h1></div><a href="/settings">⚙ Settings</a></header>
+  <header><div><h1 id="title">Our Photo Frame</h1></div><a href="/settings#photos">Manage photos</a></header>
   <div class="note" id="note" hidden></div>
   <div class="notice" id="hsNotice" hidden>The frame isn't on your WiFi yet. <a href="/setup">Set up WiFi</a></div>
   <label class="drop" id="drop">
@@ -48,6 +58,24 @@
 </div>
 <div class="toast" id="toast"></div>
 <script src="/static/common.js"></script>
+<script>
+/* One-time tip: save this page so it's easy to find again */
+(function () {
+  let done = false; try { done = localStorage.getItem("pf_tip_done"); } catch (e) {}
+  if (done || window.matchMedia("(display-mode: standalone)").matches || navigator.standalone) return;
+  const ua = navigator.userAgent;
+  const how = /iPhone|iPad|iPod/.test(ua) ? "Tap the Share button (the square with an arrow) at the bottom of Safari, then <b style=\"display:inline\">Add to Home Screen</b>."
+    : /Android/.test(ua) ? "Tap the <b style=\"display:inline\">⋮</b> menu at the top right of Chrome, then <b style=\"display:inline\">Add to Home screen</b>."
+    : "Bookmark this page so you can come back to it.";
+  const el = document.createElement("div");
+  el.className = "tip";
+  el.innerHTML = `<img src="/static/icon-192.png" alt=""><div><b>Keep this page handy</b><span>${how} Then you can send photos to the frame any time you're on the same WiFi.</span><br><button class="btn">Got it</button></div>`;
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelector(".progress").after(el);
+    el.querySelector("button").onclick = () => { el.remove(); try { localStorage.setItem("pf_tip_done", "1"); } catch (e) {} };
+  });
+})();
+</script>
 <script>
 const $ = id => document.getElementById(id);
 function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
