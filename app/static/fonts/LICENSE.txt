@@ -1,0 +1,1 @@
+Nunito is from Google Fonts (https://github.com/google/fonts) and is licensed under the SIL Open Font License 1.1: https://openfontlicense.org

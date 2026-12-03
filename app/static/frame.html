@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Photo Frame</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  html, body { overflow: hidden; background: #000; cursor: none; user-select: none; touch-action: none; }
+  #stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
+  .slide { position: absolute; inset: 0; will-change: opacity, transform; }
+  .slide img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .slide .bg { object-fit: cover; filter: blur(40px) brightness(.55) saturate(1.2); transform: scale(1.15); }
+  .slide .fg { object-fit: contain; }
+  body.fit-cover .slide .fg { object-fit: cover; }
+  body.fit-cover .slide .bg, body.no-blur .slide .bg { display: none; }
+
+  /* transitions: --t is set from settings */
+  .slide { transition: opacity var(--t) ease, transform var(--t) cubic-bezier(.22,.7,.2,1); }
+  .t-none .slide { transition: none; }
+  .t-fade .slide.enter, .t-kenburns .slide.enter { opacity: 0; }
+  .t-fade .slide.leave, .t-kenburns .slide.leave { opacity: 0; }
+  .t-slide .slide.enter.fwd { transform: translateX(100%); }
+  .t-slide .slide.enter.back { transform: translateX(-100%); }
+  .t-slide .slide.leave.fwd { transform: translateX(-100%); }
+  .t-slide .slide.leave.back { transform: translateX(100%); }
+  .t-zoom .slide.enter { opacity: 0; transform: scale(1.12); }
+  .t-zoom .slide.leave { opacity: 0; transform: scale(.94); }
+  .t-kenburns .slide .fg { transition: transform var(--kb) linear; transform: scale(1) translate(0,0); }
+  .t-kenburns .slide.kb-a .fg { transform: scale(1.12) translate(-2%, -1.5%); }
+  .t-kenburns .slide.kb-b .fg { transform: scale(1.12) translate(2%, 1.5%); }
+
+  /* overlays: warm paper screens */
+  .screen { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: 5vw;
+    padding: 4vh 6vw; color: var(--text); cursor: default;
+    background: var(--bg); }
+  .screen.show { display: flex; }
+  .screen h1 { font-size: clamp(28px, 5.4vw, 60px); margin: 0 0 .25em; line-height: 1.05; }
+  .screen p { font-size: clamp(15px, 2.2vw, 24px); color: var(--muted); margin: .35em 0; line-height: 1.4; }
+  .screen .col { max-width: 560px; text-align: left; }
+  .note { font-size: clamp(16px, 2.4vw, 26px); color: var(--text); margin-top: .8em; padding-left: .8em; border-left: 4px solid var(--accent); }
+  .url { font-size: clamp(18px, 3vw, 34px); font-weight: 800; color: var(--accent2); }
+  .qr { width: clamp(120px, 26vmin, 270px); height: auto; display: block; }
+  .steps { list-style: none; padding: 0; margin: .6em 0 0; counter-reset: s; }
+  .steps li { counter-increment: s; position: relative; padding-left: 2.2em; margin: .55em 0; font-size: clamp(15px, 2.2vw, 24px); line-height: 1.35; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: .05em; width: 1.5em; height: 1.5em; border-radius: 50%;
+    background: var(--accent); color: #fff; font-weight: 800; font-size: .9em; display: flex; align-items: center; justify-content: center; }
+  .small { font-size: clamp(13px, 1.7vw, 18px) !important; }
+  .gear { position: absolute; right: 18px; bottom: 16px; min-height: 46px; font-size: 16px; padding: 0 18px; }
+  #sleep { background: #000; }
+
+  #controls { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; }
+  #controls.show { opacity: 1; pointer-events: auto; cursor: default; }
+  #controls .top, #controls .bar { position: absolute; left: 0; right: 0; display: flex; align-items: center; padding: 18px 22px; gap: 14px; }
+  #controls .top { top: 0; background: linear-gradient(#000a, transparent); justify-content: space-between; font-size: 18px; }
+  #controls .bar { bottom: 0; background: linear-gradient(transparent, #000c); justify-content: center; }
+  .cbtn { width: 76px; height: 76px; border-radius: 50%; border: none; background: #ffffff26; backdrop-filter: blur(8px);
+    color: #fff; font-size: 30px; display: flex; align-items: center; justify-content: center; }
+  .cbtn:active { background: #ffffff55; }
+  .cbtn svg { width: 34px; height: 34px; fill: currentColor; }
+  .cbtn.big { width: 92px; height: 92px; }
+  .spacer { width: 30px; }
+
+  #clock { position: absolute; right: 3vw; bottom: 3vh; font-size: clamp(28px, 6vw, 72px); font-weight: 300;
+    text-shadow: 0 2px 12px #000a; display: none; color: #fff; }
+  body.clock #clock { display: block; transition: opacity .3s; }
+  body.ctl #clock { opacity: 0; }
+  #banner { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: #ffffffee; color: var(--text); padding: 10px 20px;
+    border-radius: 999px; font-size: 16px; font-weight: 700; display: none; box-shadow: var(--shadow); }
+  #banner.show { display: block; }
+  #info { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); backdrop-filter: blur(6px); }
+  #info.show { display: flex; cursor: default; }
+  .infocard { background: var(--bg); border-radius: 28px; padding: 30px 38px; display: flex; gap: 34px; align-items: center; max-width: 92%; color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  .infocard h2 { margin: 0 0 8px; font-size: clamp(24px, 3.6vw, 40px); }
+  .infocard p { color: var(--muted); margin: 6px 0; font-size: clamp(15px, 2vw, 20px); }
+</style>
+</head>
+<body class="t-fade">
+<div id="stage"></div>
+<div id="clock"></div>
+<div id="banner"></div>
+
+<div id="controls">
+  <div class="top"><span id="count"></span><span id="ctime"></span></div>
+  <div class="bar">
+    <button class="cbtn" id="bInfo" title="Add photos"><svg viewBox="0 0 24 24"><path d="M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"/></svg></button>
+    <span class="spacer"></span>
+    <button class="cbtn" id="bPrev"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+    <button class="cbtn big" id="bPlay"><svg viewBox="0 0 24 24" id="playIcon"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></button>
+    <button class="cbtn" id="bNext"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+    <span class="spacer"></span>
+    <button class="cbtn" id="bSettings" title="Settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
+  </div>
+</div>
+
+<div id="info"><div class="infocard">
+  <div class="polaroid"><img class="qr" id="infoQr" alt=""></div>
+  <div><h2 id="infoTitle">Upload photos</h2>
+    <p>Scan the code with your phone camera, or open</p>
+    <div class="url" id="infoUrl"></div>
+    <p class="small" id="infoAlt"></p>
+    <p class="small" style="margin-top:14px">Tap anywhere to close</p></div>
+</div></div>
+
+<div class="screen" id="empty">
+  <div class="polaroid"><img class="qr" id="emptyQr" alt=""></div>
+  <div class="col">
+    <h1 id="emptyTitle">Add your first photos</h1>
+    <p id="emptyLead">Scan the code with your phone camera to upload photos. They appear here right away.</p>
+    <p class="small">Or open <b class="url" id="emptyUrl" style="font-size:inherit"></b> <span id="emptyAlt"></span> in a browser.</p>
+    <p class="small" id="emptyWifi"></p>
+    <div class="note" id="emptyNote" hidden></div>
+  </div>
+  <button class="btn gear" onclick="location.href='/settings'">⚙ Settings</button>
+</div>
+
+<div class="screen" id="setup">
+  <div class="polaroid"><img class="qr" id="wifiQr" alt=""></div>
+  <div class="col">
+    <h1>Connect to WiFi</h1>
+    <ol class="steps">
+      <li>On your phone, join the WiFi <b>“<span id="hsSsid"></span>”</b> <span id="hsPw"></span> (or scan the code)</li>
+      <li>A setup page opens automatically. Choose your home WiFi.</li>
+      <li>This screen then shows how to upload photos.</li>
+    </ol>
+    <p class="small">If the page doesn't open, go to <b id="setupUrl"></b> in your phone's browser.</p>
+  </div>
+  <button class="btn gear" onclick="location.href='/settings#wifi'">Set up on this screen</button>
+</div>
+
+<div class="screen" id="sleep"></div>
+
+<script src="/static/common.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const stage = $("stage");
+let totalPhotos = 0, S = {}, photos = [], order = [], pos = -1, timer = null, paused = false;
+let ver = { s: -1, p: -1 }, cur = null, net = {}, sleeping = false, busy = false, kbFlip = false;
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function buildOrder(keepId) {
+  const ids = photos.map(p => p.id);
+  if (S.order === "newest") order = ids.slice().reverse();
+  else if (S.order === "oldest") order = ids.slice();
+  else order = shuffle(ids.slice());
+  pos = keepId ? order.indexOf(keepId) : -1;
+}
+
+function applySettings() {
+  const b = document.body;
+  const ctl = b.classList.contains("ctl");
+  b.className = "t-" + (S.transition || "fade");
+  if (ctl) b.classList.add("ctl");
+  if (S.fit === "cover") b.classList.add("fit-cover");
+  if (!S.blur_bg) b.classList.add("no-blur");
+  if (S.show_clock) b.classList.add("clock");
+  b.style.setProperty("--t", (S.transition === "none" ? 0 : S.transition_ms) + "ms");
+  b.style.setProperty("--kb", (S.interval * 1000 + (S.transition_ms || 0)) + "ms");
+  PF.applyRotation(S.rotation);
+  updateScreens();
+}
+
+function schedule() {
+  clearTimeout(timer);
+  if (!paused && order.length > 1) timer = setTimeout(() => step(1), Math.max(3, S.interval) * 1000);
+}
+
+function step(dir) {
+  if (!order.length) return;
+  pos = (pos + dir + order.length) % order.length;
+  if (dir > 0 && pos === 0 && S.order === "shuffle" && order.length > 2) {
+    const last = order[order.length - 1]; buildOrder(); if (order[0] === last) order.push(order.shift()); pos = 0;
+  }
+  show(order[pos], dir);
+}
+
+function show(id, dir = 1) {
+  if (busy) { schedule(); return; }
+  busy = true;
+  const src = "/photo/" + id + ".jpg";
+  const img = new Image();
+  img.onload = img.onerror = () => {
+    const el = document.createElement("div");
+    el.className = "slide enter " + (dir < 0 ? "back" : "fwd");
+    el.innerHTML = `<img class="bg" src="${src}"><img class="fg" src="${src}">`;
+    stage.appendChild(el);
+    const old = cur; cur = el;
+    void el.offsetWidth; // force layout so the transition runs
+    requestAnimationFrame(() => {
+      el.classList.remove("enter");
+      if (S.transition === "kenburns") { kbFlip = !kbFlip; el.classList.add(kbFlip ? "kb-a" : "kb-b"); }
+      if (old) { old.classList.add("leave", dir < 0 ? "back" : "fwd"); }
+    });
+    const t = S.transition === "none" ? 0 : (S.transition_ms || 1000);
+    setTimeout(() => { if (old) old.remove(); busy = false; }, t + 80);
+    schedule();
+  };
+  img.src = src;
+}
+
+async function loadPhotos(showNew) {
+  const r = await (await fetch("/api/photos")).json();
+  const before = new Set(photos.map(p => p.id));
+  totalPhotos = r.photos.length;
+  photos = r.photos.filter(p => !p.hidden);
+  const curId = order[pos];
+  buildOrder(photos.some(p => p.id === curId) ? curId : null);
+  const fresh = photos.filter(p => !before.has(p.id));
+  if (!order.length) { stage.innerHTML = ""; cur = null; clearTimeout(timer); }
+  else if (showNew && fresh.length) {           // show a newly uploaded photo right away
+    const id = fresh[fresh.length - 1].id; pos = order.indexOf(id); show(id, 1);
+  } else if (!cur || pos < 0) { pos = -1; step(1); }
+  updateScreens();
+}
+
+function updateScreens() {
+  const hs = net.mode === "hotspot";
+  const empty = photos.length === 0;
+  $("setup").classList.toggle("show", hs && empty);
+  $("empty").classList.toggle("show", !hs && empty);
+  $("sleep").classList.toggle("show", sleeping);
+  const banner = $("banner");
+  if (hs && !empty) { banner.textContent = `No WiFi. Join “${net.hotspot_ssid}” on your phone to set it up`; banner.classList.add("show"); }
+  else if (net.mode === "connecting") { banner.textContent = "Connecting to WiFi…"; banner.classList.add("show"); }
+  else banner.classList.remove("show");
+  const allHidden = empty && totalPhotos > 0;
+  $("emptyTitle").textContent = allHidden ? "All photos are hidden" : "Add your first photos";
+  $("emptyLead").textContent = allHidden ? "Turn some photos back on in Settings → Photos, or upload new ones by scanning the code."
+    : "Scan the code with your phone camera to upload photos. They appear here right away.";
+  const note = $("emptyNote"); note.hidden = !S.message; note.textContent = S.message || "";
+  if (hs) {
+    $("hsSsid").textContent = net.hotspot_ssid;
+    $("hsPw").textContent = net.hotspot_password ? `(password ${net.hotspot_password})` : "";
+    const wq = PF.wifiQr(net.hotspot_ssid, net.hotspot_password);
+    if ($("wifiQr").dataset.u !== wq) { $("wifiQr").src = wq; $("wifiQr").dataset.u = wq; }
+    $("setupUrl").textContent = net.url.replace("http://", "").replace(/\/$/, "");
+  } else if (net.url) {
+    const short = net.url.replace("http://", "").replace(/\/$/, "");
+    $("emptyUrl").textContent = $("infoUrl").textContent = short;
+    const alt = net.hostname_url.replace("http://", "").replace(/\/$/, "");
+    $("emptyAlt").textContent = "or " + alt;
+    $("infoAlt").textContent = `or ${alt}` + (net.ssid ? ` · your phone needs to be on “${net.ssid}”` : "");
+    $("emptyWifi").textContent = net.ssid ? `Your phone needs to be on the same WiFi as the frame (“${net.ssid}”).` : "Your phone needs to be on the same WiFi as the frame.";
+    if ($("emptyQr").dataset.u !== net.url) { $("emptyQr").src = $("infoQr").src = PF.qr(net.url); $("emptyQr").dataset.u = net.url; }
+  }
+}
+
+/* Just got online after setup: show how to add photos for a while */
+let lastMode = null, celebrateT;
+function celebrate() {
+  $("infoTitle").textContent = "Connected. Upload photos from your phone";
+  updateScreens();
+  if (photos.length) {
+    $("info").classList.add("show");
+    clearTimeout(celebrateT);
+    celebrateT = setTimeout(() => { $("info").classList.remove("show"); resetInfo(); }, 120000);
+  }
+}
+function resetInfo() { $("infoTitle").textContent = "Upload photos"; }
+
+async function poll() {
+  try {
+    const st = await (await fetch("/api/state")).json();
+    net = st.network;
+    if (net.mode === "connected" && (lastMode === "hotspot" || lastMode === "connecting")) celebrate();
+    lastMode = net.mode;
+    sleeping = st.sleeping;
+    $("clock").textContent = $("ctime").textContent = st.time;
+    if (st.settings_version !== ver.s) {
+      const reorder = ver.s !== -1 && st.settings.order !== S.order;
+      S = st.settings; ver.s = st.settings_version; applySettings();
+      if (reorder) buildOrder(order[pos]);
+      schedule();
+    }
+    if (st.photos_version !== ver.p) { const first = ver.p === -1; ver.p = st.photos_version; await loadPhotos(!first); }
+    $("count").textContent = photos.length ? `${pos + 1} / ${photos.length}` : "";
+    updateScreens();
+  } catch (e) { /* server restarting: try again */ }
+  setTimeout(poll, 3000);
+}
+
+/* ---------- touch handling ---------- */
+let hideT, down = null;
+function showControls() {
+  $("controls").classList.add("show"); document.body.classList.add("ctl");
+  clearTimeout(hideT); hideT = setTimeout(hideControls, 7000);
+}
+function hideControls() { $("controls").classList.remove("show"); document.body.classList.remove("ctl"); }
+function setPaused(p) {
+  paused = p;
+  $("playIcon").innerHTML = p ? '<path d="M8 5v14l11-7z"/>' : '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+  schedule();
+}
+document.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+document.addEventListener("pointerup", async e => {
+  if (!down) return;
+  const [dx, dy] = PF.rotateDelta(e.clientX - down.x, e.clientY - down.y);
+  const target = e.target; down = null;
+  if (sleeping) { sleeping = false; updateScreens(); await fetch("/api/wake", { method: "POST" }); return; }
+  if ($("info").classList.contains("show")) { $("info").classList.remove("show"); return; }
+  if (target.closest(".cbtn, .btn")) return;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { step(dx < 0 ? 1 : -1); if ($("controls").classList.contains("show")) showControls(); return; }
+  if ($("controls").classList.contains("show") && !target.closest(".bar")) { hideControls(); return; }
+  if (photos.length) showControls();
+});
+$("bNext").onclick = () => { step(1); showControls(); };
+$("bPrev").onclick = () => { step(-1); showControls(); };
+$("bPlay").onclick = () => { setPaused(!paused); showControls(); };
+$("bSettings").onclick = () => { location.href = "/settings"; };
+$("bInfo").onclick = () => { hideControls(); resetInfo(); updateScreens(); $("info").classList.add("show"); };
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+poll();
+</script>
+</body>
+</html>
