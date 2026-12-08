@@ -253,6 +253,11 @@
     <div class="row"><div class="label">Restart the frame</div><button class="btn" data-sys="reboot">Reboot</button></div>
     <div class="row"><div><div class="label">Shut down</div><div class="hint">Wait for the green light to stop blinking before unplugging</div></div><button class="btn danger" data-sys="shutdown">Shut down</button></div>
   </div>
+  <h3>Frame mode</h3>
+  <div class="card">
+    <div class="row" id="fmRow"><div><div class="label" id="fmLabel">Exit frame mode</div><div class="hint" id="fmHint">Closes the slideshow on the screen and shows the Pi's login screen. Uploads from phones keep working. To come back, restart the frame, or type <b>photoframe start</b> on the Pi.</div></div>
+      <button class="btn" id="fmBtn" style="white-space:nowrap">Exit</button></div>
+  </div>
 </section>
 
 </div></main>
@@ -297,7 +302,7 @@ function openTab(name) {
   if (name === "photos") loadPhotos();
   if (name === "wifi") scan(true);
   clearInterval(openTab.st);
-  if (name === "system") checkUpdate(false);
+  if (name === "system") { checkUpdate(false); loadFrameMode(); }
   if (name === "status") { loadStatus(); openTab.st = setInterval(() => { if (!document.hidden) loadStatus(); }, 3000); }
 }
 qsa("nav .tab").forEach(b => b.onclick = () => openTab(b.dataset.tab));
@@ -563,6 +568,24 @@ qsa("[data-sys]").forEach(b => b.onclick = () => {
   const a = b.dataset.sys, label = b.textContent;
   modal({ title: label + "?", actions: [{ label: "Cancel" }, { label, cls: a === "shutdown" ? "danger solid" : "primary", onClick: async () => { await PF.api("/api/system/" + a, { method: "POST" }); toast(label + "…"); } }] });
 });
+
+/* ---------- frame mode ---------- */
+async function loadFrameMode() {
+  let r = { active: true, known: false };
+  try { r = await (await fetch("/api/frame-mode")).json(); } catch (e) {}
+  const on = PF.isKiosk || r.active || !r.known;
+  $("fmLabel").textContent = on ? "Exit frame mode" : "Frame mode is off";
+  $("fmHint").innerHTML = on ? "Closes the slideshow on the screen and shows the Pi's login screen. Uploads from phones keep working. To come back, restart the frame, or type <b>photoframe start</b> on the Pi."
+    : "The slideshow isn't showing on the frame's screen right now.";
+  $("fmBtn").textContent = on ? "Exit" : "Start";
+  $("fmBtn").classList.toggle("primary", !on);
+  $("fmBtn").onclick = on
+    ? () => modal({ title: "Exit frame mode?", body: "The slideshow closes and the screen shows the Pi's login screen (or desktop, if it has one). To get the frame back, restart it (unplug and plug it back in works too), or type <b>photoframe start</b> on the Pi.",
+        actions: [{ label: "Cancel" }, { label: "Exit frame mode", cls: "danger solid", onClick: async () => {
+          try { await PF.api("/api/system/exit-frame", { method: "POST" }); toast("Closing frame mode…"); setTimeout(loadFrameMode, 4000); } catch (e) { toast("Couldn't exit frame mode"); }
+        } }] })
+    : async () => { try { await PF.api("/api/system/start-frame", { method: "POST" }); toast("Starting frame mode…"); setTimeout(loadFrameMode, 5000); } catch (e) { toast("Couldn't start frame mode"); } };
+}
 
 /* ---------- updates ---------- */
 const fmtDate = d => d ? new Date(d).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : "";

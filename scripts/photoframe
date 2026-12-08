@@ -1,0 +1,18 @@
+#!/bin/bash
+# Small helper installed as /usr/local/bin/photoframe.
+#   photoframe start     show the slideshow on the screen again
+#   photoframe stop      close the slideshow (photos and uploads keep working)
+#   photoframe restart   restart the slideshow
+#   photoframe status    is everything running?
+#   photoframe update    download and install the latest version
+#   photoframe logs      show recent logs
+[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
+case "${1:-}" in
+  start)   /opt/photoframe/scripts/frame-mode.sh start && echo "Frame mode is on." ;;
+  stop)    /opt/photoframe/scripts/frame-mode.sh stop && echo "Frame mode is off. Type 'photoframe start' to bring it back." ;;
+  restart) systemctl restart photoframe.service photoframe-kiosk.service ;;
+  status)  systemctl --no-pager status photoframe.service photoframe-kiosk.service | grep -E "●|Active:" ;;
+  update)  PF_NO_REBOOT=1 bash /opt/photoframe/src/install.sh ;;
+  logs)    journalctl --no-pager -n 60 -u photoframe.service -u photoframe-kiosk.service -u photoframe-update.service ;;
+  *)       sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

@@ -118,6 +118,8 @@ echo "==> Copying files to $DEST"
 mkdir -p "$DEST"
 rm -rf "$DEST/app.new" && cp -r "$SRC/app" "$DEST/app.new" && rm -rf "$DEST/app" && mv "$DEST/app.new" "$DEST/app"
 rm -rf "$DEST/scripts" && cp -r "$SRC/scripts" "$DEST/scripts"
+chown -R root:root "$DEST/app" "$DEST/scripts"
+ln -sf "$DEST/scripts/photoframe" /usr/local/bin/photoframe   # photoframe start|stop|status|update|logs
 chmod +x "$DEST/scripts/"*.sh
 mkdir -p "$DATA"
 chown -R "$PF_USER:$PF_USER" "$DATA"
@@ -138,7 +140,7 @@ for d in /sys/class/backlight/*; do
   chmod g+w "$d/brightness" "$d/bl_power" 2>/dev/null || true
 done
 cat > /etc/sudoers.d/photoframe <<EOF
-$PF_USER ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl restart photoframe-kiosk.service, /usr/bin/systemctl start --no-block photoframe-update.service
+$PF_USER ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl restart photoframe-kiosk.service, /usr/bin/systemctl start --no-block photoframe-update.service, $DEST/scripts/frame-mode.sh stop, $DEST/scripts/frame-mode.sh start
 EOF
 chmod 440 /etc/sudoers.d/photoframe
 visudo -cf /etc/sudoers.d/photoframe >/dev/null

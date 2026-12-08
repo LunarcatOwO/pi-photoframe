@@ -851,7 +851,9 @@ def api_system(action):
     require_pin()
     cmds = {"reboot": ["sudo", "-n", "/usr/bin/systemctl", "reboot"],
             "shutdown": ["sudo", "-n", "/usr/bin/systemctl", "poweroff"],
-            "restart-display": ["sudo", "-n", "/usr/bin/systemctl", "restart", "photoframe-kiosk.service"]}
+            "restart-display": ["sudo", "-n", "/usr/bin/systemctl", "restart", "photoframe-kiosk.service"],
+            "exit-frame": ["sudo", "-n", "/opt/photoframe/scripts/frame-mode.sh", "stop"],
+            "start-frame": ["sudo", "-n", "/opt/photoframe/scripts/frame-mode.sh", "start"]}
     if action not in cmds:
         abort(404)
     threading.Timer(1.0, lambda: sh(cmds[action])).start()
@@ -943,6 +945,14 @@ def wifi_signal():
     except Exception:
         pass
     return None
+
+
+@app.route("/api/frame-mode")
+def api_frame_mode():
+    """Is the slideshow running on the Pi's own screen?"""
+    rc, out, _ = sh(["systemctl", "is-active", "photoframe-kiosk.service"], timeout=5)
+    st = out.strip()
+    return jsonify({"active": st in ("active", "activating"), "known": rc != 127 and st != ""})
 
 
 @app.route("/api/system/info")

@@ -11,7 +11,7 @@ Turns a Raspberry Pi with a touchscreen into a photo frame that:
   - **WiFi:** scan, connect (with an on-screen keyboard), hidden networks, forget saved networks, start the setup hotspot
   - **Status:** a live check on the frame: CPU temperature, processor use, memory, storage (and how much the photos take), power supply warnings, network, address, photo count and uptime. Refreshes every few seconds.
   - **Help:** short answers to common questions, readable right on the frame
-  - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, check for and install updates, restart display, reboot, shut down
+  - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, check for and install updates, exit frame mode, restart display, reboot, shut down
 - **Sets up WiFi on first boot.** If the frame can't reach any WiFi, it starts an open network called **PhotoFrame-Setup** (no password). Join it on a phone and a "sign in to network" page pops up by itself, just like hotel WiFi. Pick your home WiFi, type its password, and the frame connects. It then shows a QR code for adding photos. You can also set up WiFi straight on the touchscreen.
 - **Survives power cuts.** If the router comes back slower than the Pi, the frame keeps retrying your saved WiFi every 5 minutes while nobody is using the setup hotspot.
 
@@ -80,6 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/LunarcatOwO/pi-photoframe/main/inst
 - **Add photos:** the frame shows its address (for example `http://192.168.1.42` or `http://photoframe.local`) and a QR code. Point your phone camera at the code (your phone must be on the same WiFi as the frame) and tap **Choose photos**. Tap the frame and then **Add photos** any time to see the code again.
 - **Controls:** tap the frame for ◀ ⏯ ▶, Add photos and ⚙ Settings. Swipe left or right to change photos.
 - **Settings close themselves:** after 3 minutes with nobody touching the screen, the frame goes back to the slideshow.
+- **Leaving frame mode:** Settings → Frame → **Exit frame mode** closes the slideshow and shows the Pi's login screen (or the desktop, if the Pi has one). Phones can still upload. To come back, restart the frame, tap **Start frame mode** in Settings from a phone, or type `photoframe start` on the Pi.
 - **Moving the frame to a new place:** it starts the setup hotspot by itself when it can't find your old WiFi. You can also go to Settings → WiFi → Start setup hotspot.
 
 ## Notes on screens
@@ -98,7 +99,10 @@ curl -fsSL https://raw.githubusercontent.com/LunarcatOwO/pi-photoframe/main/inst
 ## Troubleshooting
 
 ```bash
-sudo systemctl status photoframe photoframe-kiosk   # are they running?
+photoframe status                                   # are they running?
+photoframe logs                                     # recent logs
+photoframe start | stop                             # turn frame mode on or off
+sudo systemctl status photoframe photoframe-kiosk   # more detail
 journalctl -u photoframe -n 100                     # server log
 journalctl -u photoframe-kiosk -n 100               # display log
 sudo systemctl restart photoframe-kiosk             # restart the display
