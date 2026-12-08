@@ -7,6 +7,7 @@ systemctl disable --now photoframe-kiosk.service photoframe.service 2>/dev/null 
 nmcli con delete PhotoFrame-Hotspot 2>/dev/null || true
 rm -f /etc/systemd/system/photoframe.service /etc/systemd/system/photoframe-kiosk.service \
       /etc/polkit-1/rules.d/50-photoframe.rules /etc/udev/rules.d/99-photoframe-backlight.rules \
+      /etc/systemd/system/photoframe-update.service /etc/photoframe.conf \
       /etc/sudoers.d/photoframe /etc/NetworkManager/dnsmasq-shared.d/photoframe-captive.conf
 rm -rf /opt/photoframe
 [ "${1:-}" = "--purge" ] && rm -rf /var/lib/photoframe

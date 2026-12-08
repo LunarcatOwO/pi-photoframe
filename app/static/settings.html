@@ -240,6 +240,13 @@
     <div class="row"><div class="label">Setup hotspot name</div><input type="text" data-key="hotspot_ssid" maxlength="32"></div>
     <div class="row"><div><div class="label">Setup hotspot password</div><div class="hint">Leave empty for an open network (the setup page pops up by itself). Or 8+ characters.</div></div><input type="text" data-key="hotspot_password" maxlength="63" placeholder="Open network"></div>
   </div>
+  <h3>Updates</h3>
+  <div class="card">
+    <div class="row"><div><div class="label">Version</div><div class="hint" id="updVersion">–</div></div>
+      <button class="btn" id="updCheck">Check for updates</button></div>
+    <div class="row" id="updRow" hidden><div style="min-width:0"><div class="label" id="updTitle"></div><div class="hint" id="updHint"></div></div>
+      <button class="btn primary" id="updGo" hidden>Update now</button></div>
+  </div>
   <h3>Power</h3>
   <div class="card">
     <div class="row"><div class="label">Restart the display</div><button class="btn" data-sys="restart-display">Restart display</button></div>
@@ -290,6 +297,7 @@ function openTab(name) {
   if (name === "photos") loadPhotos();
   if (name === "wifi") scan(true);
   clearInterval(openTab.st);
+  if (name === "system") checkUpdate(false);
   if (name === "status") { loadStatus(); openTab.st = setInterval(() => { if (!document.hidden) loadStatus(); }, 3000); }
 }
 qsa("nav .tab").forEach(b => b.onclick = () => openTab(b.dataset.tab));
@@ -552,6 +560,49 @@ qsa("[data-sys]").forEach(b => b.onclick = () => {
   const a = b.dataset.sys, label = b.textContent;
   modal({ title: label + "?", actions: [{ label: "Cancel" }, { label, cls: a === "shutdown" ? "danger solid" : "primary", onClick: async () => { await PF.api("/api/system/" + a, { method: "POST" }); toast(label + "…"); } }] });
 });
+
+/* ---------- updates ---------- */
+const fmtDate = d => d ? new Date(d).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : "";
+function updShow(title, hint, canUpdate) {
+  $("updRow").hidden = false; $("updTitle").textContent = title; $("updHint").innerHTML = hint || ""; $("updGo").hidden = !canUpdate;
+}
+async function checkUpdate(online = true) {
+  $("updCheck").disabled = true;
+  try {
+    const r = await (await fetch("/api/update/check")).json();
+    if (r.current) $("updVersion").textContent = `${fmtDate(r.current.date)} · ${r.current.sha.slice(0, 7)}`;
+    if (r.running) return watchUpdate();
+    if (!r.ok) { $("updVersion").textContent = r.current ? $("updVersion").textContent : "Unknown"; if (online || r.reason === "no_git") updShow(r.reason === "no_git" ? "Updates aren't set up" : "Couldn't check for updates", esc(r.message), false); return; }
+    if (!r.available) { if (online) updShow("You're up to date", "This is the latest version.", false); else $("updRow").hidden = true; return; }
+    const ch = (r.latest.changes || []).map(c => "• " + esc(c)).join("<br>");
+    updShow("An update is available", (r.latest.date ? "From " + fmtDate(r.latest.date) + ". " : "") + "Photos and settings are kept." + (ch ? "<br>" + ch : ""), true);
+  } catch (e) { if (online) updShow("Couldn't check for updates", "Try again in a moment.", false); }
+  finally { $("updCheck").disabled = false; }
+}
+async function watchUpdate() {
+  $("updCheck").disabled = true; $("updGo").hidden = true;
+  updShow("Updating…", "This takes a few minutes. The screen restarts at the end.", false);
+  let lost = false;
+  const tick = async () => {
+    try {
+      const st = await (await fetch("/api/update/status")).json();
+      if (st.running || (!st.result && !lost)) {
+        updShow("Updating…", esc(st.step || "Starting") + "<br>This takes a few minutes. The screen restarts at the end.", false);
+        return setTimeout(tick, 2000);
+      }
+      if (st.result && st.result.ok) { toast("Updated"); setTimeout(() => location.reload(), 1200); return; }
+      if (st.result) { $("updCheck").disabled = false; return updShow("The update didn't finish", esc(st.result.message || "") + "<br>The frame keeps working on the old version. Try again later.", true); }
+      setTimeout(tick, 2000);
+    } catch (e) { lost = true; updShow("Restarting…", "The frame is restarting with the new version.", false); setTimeout(tick, 2000); }
+  };
+  tick();
+}
+$("updCheck").onclick = () => checkUpdate(true);
+$("updGo").onclick = () => modal({ title: "Update the frame?", body: "It downloads the latest version and restarts. Photos and settings are kept. This takes a few minutes.",
+  actions: [{ label: "Cancel" }, { label: "Update", cls: "primary", onClick: async () => {
+    try { const r = await PF.api("/api/update/start", { method: "POST" }); if (r.ok === false) return toast(r.message); watchUpdate(); }
+    catch (e) { toast("Couldn't start the update"); }
+  } }] });
 
 /* ---------- state polling ---------- */
 async function poll() {

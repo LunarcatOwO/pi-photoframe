@@ -969,6 +969,113 @@ def api_system_info():
     })
 
 
+# --------------------------------------------------------------------------- updates
+REPO_DIR = os.environ.get("PHOTOFRAME_REPO", "/opt/photoframe/src")
+UPDATE_LOG = os.path.join(DATA_DIR, "update.log")
+UPDATE_RESULT = os.path.join(DATA_DIR, "update-result.json")
+
+
+def git(*args, timeout=20):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        p = subprocess.run(["git", "-c", "safe.directory=*", "-C", REPO_DIR, *args],
+                           capture_output=True, text=True, timeout=timeout, env=env)
+        return p.returncode, p.stdout.strip(), p.stderr.strip()
+    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+        return 1, "", str(e)
+
+
+def branch_name():
+    try:
+        with open("/etc/photoframe.conf") as f:
+            for line in f:
+                if line.startswith("PF_BRANCH="):
+                    return line.split("=", 1)[1].strip() or "main"
+    except OSError:
+        pass
+    return "main"
+
+
+def github_slug(url):
+    m = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$", url or "")
+    return f"{m.group(1)}/{m.group(2)}" if m else ""
+
+
+def update_running():
+    rc, out, _ = sh(["systemctl", "is-active", "photoframe-update.service"], timeout=5)
+    return out.strip() in ("active", "activating")
+
+
+@app.route("/api/update/check")
+def api_update_check():
+    rc, cur, _ = git("log", "-1", "--format=%H%x09%cI%x09%s")
+    if rc != 0 or not cur:
+        return jsonify({"ok": False, "reason": "no_git",
+                        "message": "Updates aren't set up on this frame. Run the installer again once to turn them on."})
+    sha, date, subject = (cur.split("\t") + ["", ""])[:3]
+    _, url, _ = git("config", "--get", "remote.origin.url")
+    branch = branch_name()
+    info = {"ok": True, "current": {"sha": sha, "date": date, "subject": subject}, "branch": branch,
+            "repo": github_slug(url), "running": update_running()}
+    rc, out, err = git("ls-remote", "origin", "refs/heads/" + branch, timeout=25)
+    if rc != 0 or not out:
+        info.update(ok=False, reason="unreachable",
+                    message="Couldn't reach GitHub. Check the frame is online. If the repository is private, "
+                            "make it public so the frame can download updates.")
+        return jsonify(info)
+    latest = out.split()[0]
+    info["latest"] = {"sha": latest}
+    info["available"] = latest != sha
+    if info["available"] and info["repo"]:
+        # Nice to have: what the new version is, from GitHub (public repos only).
+        try:
+            import urllib.request
+            req = urllib.request.Request(f"https://api.github.com/repos/{info['repo']}/compare/{sha}...{latest}",
+                                         headers={"Accept": "application/vnd.github+json", "User-Agent": "photoframe"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                d = json.load(r)
+            commits = d.get("commits") or []
+            info["latest"].update(date=(commits[-1]["commit"]["committer"]["date"] if commits else ""),
+                                  changes=[c["commit"]["message"].split("\n")[0] for c in commits][-8:][::-1])
+        except Exception:
+            pass
+    return jsonify(info)
+
+
+@app.route("/api/update/start", methods=["POST"])
+def api_update_start():
+    require_pin()
+    if update_running():
+        return jsonify({"ok": True, "message": "Already updating"})
+    try:
+        os.remove(UPDATE_RESULT)
+    except OSError:
+        pass
+    rc, _, err = sh(["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", "photoframe-update.service"], timeout=15)
+    if rc != 0:
+        return jsonify({"ok": False, "message": "Couldn't start the update. Run the installer again once, then try again."}), 500
+    return jsonify({"ok": True})
+
+
+@app.route("/api/update/status")
+def api_update_status():
+    result = None
+    try:
+        with open(UPDATE_RESULT) as f:
+            result = json.load(f)
+    except Exception:
+        pass
+    last = ""
+    try:
+        with open(UPDATE_LOG, errors="replace") as f:
+            lines = [l.strip() for l in f.readlines()[-40:] if l.strip()]
+        steps = [l for l in lines if l.startswith("==>")]
+        last = (steps[-1][4:] if steps else (lines[-1] if lines else ""))[:160]
+    except OSError:
+        pass
+    return jsonify({"running": update_running(), "step": last, "result": result})
+
+
 @app.errorhandler(401)
 def unauthorized(_):
     return jsonify({"error": "PIN required"}), 401

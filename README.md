@@ -11,7 +11,7 @@ Turns a Raspberry Pi with a touchscreen into a photo frame that:
   - **WiFi:** scan, connect (with an on-screen keyboard), hidden networks, forget saved networks, start the setup hotspot
   - **Status:** a live check on the frame: CPU temperature, processor use, memory, storage (and how much the photos take), power supply warnings, network, address, photo count and uptime. Refreshes every few seconds.
   - **Help:** short answers to common questions, readable right on the frame
-  - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, restart display, reboot, shut down
+  - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, check for and install updates, restart display, reboot, shut down
 - **Sets up WiFi on first boot.** If the frame can't reach any WiFi, it starts an open network called **PhotoFrame-Setup** (no password). Join it on a phone and a "sign in to network" page pops up by itself, just like hotel WiFi. Pick your home WiFi, type its password, and the frame connects. It then shows a QR code for adding photos. You can also set up WiFi straight on the touchscreen.
 - **Survives power cuts.** If the router comes back slower than the Pi, the frame keeps retrying your saved WiFi every 5 minutes while nobody is using the setup hotspot.
 
@@ -46,45 +46,35 @@ More in [docs/screenshots](docs/screenshots).
    - **Services → Enable SSH**
 4. Write the card, put it in the Pi, connect the screen and power it on. Give it 2–3 minutes on first boot.
 
-## 2. Copy PhotoFrame onto the Pi
+## 2. Install
 
-From your computer, in the folder that holds `photoframe.zip`:
+Connect to the Pi from your computer (`ssh <your-username>@photoframe.local`), or log in on the screen with a keyboard. Then run this one line:
 
 ```bash
-scp photoframe.zip <your-username>@photoframe.local:~
-ssh <your-username>@photoframe.local
+curl -fsSL https://raw.githubusercontent.com/LunarcatOwO/pi-photoframe/main/install.sh | sudo bash
 ```
 
-Or clone it straight from GitHub:
+It installs everything it needs, downloads PhotoFrame into `/opt/photoframe/src`, sets it to start when the Pi turns on, and asks whether to restart. Say yes and the frame starts.
+
+*This needs the GitHub repository to be public. If it's private, clone it with your GitHub login first and run the installer from there:*
 
 ```bash
-ssh <your-username>@photoframe.local
 git clone https://github.com/LunarcatOwO/pi-photoframe.git
-```
-
-*(No SSH? Copy `photoframe.zip` to a USB stick, plug it into the Pi, log in on the screen with a keyboard, and copy it from `/media/...`.)*
-
-## 3. Install
-
-On the Pi:
-
-```bash
-unzip photoframe.zip    # skip this step if you used git clone
-cd photoframe   # or: cd pi-photoframe if you used git clone
+cd pi-photoframe
 sudo ./install.sh
 ```
 
-At the end it asks whether to restart. Say yes and the frame starts.
+*(Unzipping `photoframe.zip` and running `sudo ./install.sh` inside it works too.)*
 
 The install takes about 5–10 minutes. Most of that is downloading Chromium. After the reboot the frame starts by itself every time the Pi powers on.
 
 Optional settings for the installer:
 
 ```bash
-sudo WIFI_COUNTRY=US PF_HOSTNAME=livingroom ./install.sh
+curl -fsSL https://raw.githubusercontent.com/LunarcatOwO/pi-photoframe/main/install.sh | sudo WIFI_COUNTRY=US PF_HOSTNAME=livingroom bash
 ```
 
-## 4. Use it
+## 3. Use it
 
 - **Name and welcome message:** under Settings → Frame you can rename the frame and add an optional welcome message. Both show on the welcome screen and the upload page.
 - **Add photos:** the frame shows its address (for example `http://192.168.1.42` or `http://photoframe.local`) and a QR code. Point your phone camera at the code (your phone must be on the same WiFi as the frame) and tap **Choose photos**. Tap the frame and then **Add photos** any time to see the code again.
@@ -101,9 +91,9 @@ sudo WIFI_COUNTRY=US PF_HOSTNAME=livingroom ./install.sh
 
 | What | Where |
 |---|---|
-| App | `/opt/photoframe` |
+| App | `/opt/photoframe` (the downloaded copy the updater uses is `/opt/photoframe/src`) |
 | Photos, thumbnails, settings | `/var/lib/photoframe` (originals are kept in `originals/`) |
-| Services | `photoframe.service` (web server, port 80), `photoframe-kiosk.service` (cage + Chromium on the screen) |
+| Services | `photoframe.service` (web server, port 80), `photoframe-kiosk.service` (cage + Chromium on the screen), `photoframe-update.service` (runs an update from Settings; log in `/var/lib/photoframe/update.log`) |
 
 ## Troubleshooting
 
@@ -120,13 +110,15 @@ sudo systemctl restart photoframe-kiosk             # restart the display
 
 ## Updating
 
-Run `git pull` (or copy the new version over) and run `sudo ./install.sh` again. Photos and settings are kept.
+On the frame, open **Settings → Frame → Updates** and tap **Check for updates**, then **Update now**. It downloads the latest version from GitHub, reinstalls it and restarts the screen. Photos and settings are kept. You can also run the same install line again over SSH.
+
+The in-app updater needs the repository to be public (or the Pi to have its own access to it).
 
 ## Uninstall
 
 ```bash
-sudo ./uninstall.sh          # keeps your photos
-sudo ./uninstall.sh --purge  # also deletes photos
+sudo /opt/photoframe/src/uninstall.sh          # keeps your photos
+sudo /opt/photoframe/src/uninstall.sh --purge  # also deletes photos
 ```
 
 ## Security

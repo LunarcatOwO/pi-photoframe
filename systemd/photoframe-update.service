@@ -1,0 +1,10 @@
+[Unit]
+Description=PhotoFrame updater (started from Settings)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/photoframe/scripts/update.sh
+StandardOutput=file:/var/lib/photoframe/update.log
+StandardError=inherit
+TimeoutStartSec=1800
