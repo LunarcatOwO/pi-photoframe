@@ -811,23 +811,133 @@ def api_system(action):
     return jsonify({"ok": True})
 
 
+_cpu_prev = {"total": 0, "idle": 0}
+_size_cache = {"t": 0.0, "bytes": 0}
+
+
+def read_first(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+def cpu_percent(retry=True):
+    """CPU use since the last call, from /proc/stat (0-100), or None."""
+    try:
+        with open("/proc/stat") as f:
+            vals = [int(v) for v in f.readline().split()[1:]]
+    except Exception:
+        return None
+    idle, total = vals[3] + (vals[4] if len(vals) > 4 else 0), sum(vals[:8])
+    with lock:
+        dt, di = total - _cpu_prev["total"], idle - _cpu_prev["idle"]
+        first = _cpu_prev["total"] == 0
+        _cpu_prev.update(total=total, idle=idle)
+    if first or dt <= 0:
+        if not retry:
+            return None
+        time.sleep(0.25)  # first call: take a short second sample
+        return cpu_percent(False)
+    return round(100 * (dt - di) / dt, 1)
+
+
+def mem_info():
+    m = {}
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                m[k] = int(v.split()[0]) * 1024
+    except Exception:
+        return None
+    total = m.get("MemTotal", 0)
+    avail = m.get("MemAvailable", m.get("MemFree", 0))
+    return {"total": total, "used": max(total - avail, 0)} if total else None
+
+
+def photos_bytes():
+    """Space used by photos (cached for a minute, walking the folders is slow on SD cards)."""
+    if time.time() - _size_cache["t"] < 60:
+        return _size_cache["bytes"]
+    n = 0
+    for d in (ORIG_DIR, DISP_DIR, THUMB_DIR):
+        try:
+            with os.scandir(d) as it:
+                n += sum(e.stat().st_size for e in it if e.is_file())
+        except OSError:
+            pass
+    _size_cache.update(t=time.time(), bytes=n)
+    return n
+
+
+def power_status():
+    """Raspberry Pi power/heat warnings from `vcgencmd get_throttled`, or None off a Pi."""
+    if not shutil.which("vcgencmd"):
+        return None
+    rc, out, _ = sh(["vcgencmd", "get_throttled"], timeout=3)
+    try:
+        bits = int(out.strip().split("=")[1], 16)
+    except Exception:
+        return None
+    return {"low_power_now": bool(bits & 0x1), "slowed_now": bool(bits & 0x6), "hot_now": bool(bits & 0x8),
+            "low_power_before": bool(bits & 0x10000), "slowed_before": bool(bits & 0x60000)}
+
+
+def wifi_signal():
+    """WiFi link quality in percent from /proc/net/wireless, or None."""
+    try:
+        with open("/proc/net/wireless") as f:
+            for line in f.readlines()[2:]:
+                parts = line.split()
+                if len(parts) > 2:
+                    return min(100, round(float(parts[2].rstrip(".")) * 100 / 70))
+    except Exception:
+        pass
+    return None
+
+
 @app.route("/api/system/info")
 def api_system_info():
     du = shutil.disk_usage(DATA_DIR)
-    temp = ""
+    temp_c = None
+    t = read_first("/sys/class/thermal/thermal_zone0/temp")
+    if t.lstrip("-").isdigit():
+        temp_c = round(int(t) / 1000, 1)
+    secs = None
     try:
-        temp = f"{int(open('/sys/class/thermal/thermal_zone0/temp').read()) / 1000:.1f} °C"
+        secs = int(float(read_first("/proc/uptime").split()[0]))
     except Exception:
         pass
-    up = ""
+    up = f"{secs // 86400}d {secs % 86400 // 3600}h {secs % 3600 // 60}m" if secs is not None else ""
+    freq = read_first("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
     try:
-        secs = float(open("/proc/uptime").read().split()[0])
-        up = f"{int(secs // 86400)}d {int(secs % 86400 // 3600)}h {int(secs % 3600 // 60)}m"
-    except Exception:
-        pass
-    return jsonify({"disk_free_gb": round(du.free / 1e9, 1), "disk_total_gb": round(du.total / 1e9, 1),
-                    "temperature": temp, "uptime": up, "hostname": socket.gethostname(),
-                    "photos": len(os.listdir(DISP_DIR))})
+        load = [round(x, 2) for x in os.getloadavg()]
+    except OSError:
+        load = None
+    photo_ids = os.listdir(DISP_DIR)
+    net = network_info()
+    return jsonify({
+        # older fields, kept for compatibility
+        "disk_free_gb": round(du.free / 1e9, 1), "disk_total_gb": round(du.total / 1e9, 1),
+        "temperature": f"{temp_c:.1f} °C" if temp_c is not None else "", "uptime": up,
+        "hostname": socket.gethostname(), "photos": len(photo_ids),
+        # live status
+        "temp_c": temp_c,
+        "cpu_percent": cpu_percent(),
+        "cpu_count": os.cpu_count() or 1,
+        "cpu_mhz": int(freq) // 1000 if freq.isdigit() else None,
+        "load": load,
+        "memory": mem_info(),
+        "disk": {"total": du.total, "used": du.total - du.free, "free": du.free, "photos": photos_bytes()},
+        "uptime_s": secs,
+        "power": power_status(),
+        "photos_hidden": len(load_hidden() & {p[:-4] for p in photo_ids}),
+        "model": read_first("/proc/device-tree/model").rstrip("\x00") or "",
+        "network": {"mode": net["mode"], "ip": net["ip"], "ssid": net["ssid"], "via": net["via"],
+                    "signal": wifi_signal() if net["via"] == "wifi" else None},
+    })
 
 
 @app.errorhandler(401)

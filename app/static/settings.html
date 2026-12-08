@@ -86,6 +86,21 @@
   .faq summary::after { content: "+"; color: var(--accent); font-size: 26px; line-height: 1; }
   .faq details[open] summary::after { content: "−"; }
   .faq p { margin: 0; padding: 0 22px 20px; font-size: 17px; line-height: 1.5; color: var(--muted); }
+  /* status */
+  .live { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--muted); margin: -8px 0 18px; }
+  .live i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+  .live.stale i { background: var(--muted); }
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .tile { background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; min-width: 0; }
+  .tile .k { min-height: 28px; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 15px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .tile .v { font-size: 34px; font-weight: 800; margin: 6px 0 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .v small { font-size: 18px; color: var(--muted); font-weight: 700; margin-left: 4px; }
+  .meter { height: 10px; border-radius: 999px; background: var(--panel2); overflow: hidden; }
+  .meter b { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--accent); transition: width .6s ease; }
+  .tile .sub { font-size: 15px; color: var(--muted); margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; letter-spacing: 0; text-transform: none; padding: 3px 10px; border-radius: 999px; background: var(--panel2); color: var(--text); }
+  .chip .dot { width: 9px; height: 9px; }
+  .row .val { font-size: 18px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
   body.kiosk .remote-only, body:not(.kiosk) .kiosk-only { display: none !important; }
   @media (max-width: 760px) {
     body { flex-direction: column; }
@@ -95,6 +110,7 @@
     nav .back { margin: 0 6px 0 0; min-height: 44px; padding: 0 14px; flex: none; }
     .page-scroll { padding: 16px 14px 60px; }
     .row { flex-wrap: wrap; }
+    .tiles { grid-template-columns: 1fr; }
     input[type=range] { width: 100%; max-width: none; }
   }
 </style>
@@ -106,6 +122,7 @@
   <button class="tab" data-tab="slideshow"><svg viewBox="0 0 24 24"><path d="M10 8v8l5-4-5-4zm9-5H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z"/></svg>Slideshow</button>
   <button class="tab" data-tab="display"><svg viewBox="0 0 24 24"><path d="M20 15.31 23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/></svg>Screen</button>
   <button class="tab" data-tab="wifi"><svg viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.237 4.237 0 0 0-6 0zm-4-4 2 2a7.074 7.074 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>WiFi</button>
+  <button class="tab" data-tab="status"><svg viewBox="0 0 24 24"><path d="m20.38 8.57-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></svg>Status</button>
   <button class="tab" data-tab="help"><svg viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></svg>Help</button>
   <button class="tab" data-tab="system"><svg viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7A6.995 6.995 0 0 1 7.58 6.58L6.17 5.17A8.932 8.932 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>Frame</button>
 </nav>
@@ -188,6 +205,19 @@
   </div>
 </section>
 
+<section id="tab-status">
+  <h1>Status</h1>
+  <div class="live" id="live"><i></i><span>Live, updates every few seconds</span></div>
+  <div class="tiles">
+    <div class="tile"><div class="k">Temperature <span id="tempChip"></span></div><div class="v" id="tempV">–</div><div class="meter"><b id="tempM"></b></div><div class="sub" id="tempS">&nbsp;</div></div>
+    <div class="tile"><div class="k">Processor</div><div class="v" id="cpuV">–</div><div class="meter"><b id="cpuM"></b></div><div class="sub" id="cpuS">&nbsp;</div></div>
+    <div class="tile"><div class="k">Memory <span id="memChip"></span></div><div class="v" id="memV">–</div><div class="meter"><b id="memM"></b></div><div class="sub" id="memS">&nbsp;</div></div>
+    <div class="tile"><div class="k">Storage <span id="diskChip"></span></div><div class="v" id="diskV">–</div><div class="meter"><b id="diskM"></b></div><div class="sub" id="diskS">&nbsp;</div></div>
+  </div>
+  <h3>Details</h3>
+  <div class="card" id="statusRows"></div>
+</section>
+
 <section id="tab-help">
   <h1>Help</h1>
   <div class="card faq">
@@ -196,6 +226,7 @@
     <details><summary>How do I stop a photo from showing?</summary><p>Open <b>Photos</b>, tap the photo and choose <b>Hide from slideshow</b>. You can show it again the same way.</p></details>
     <details><summary>The frame moved to a new home or the WiFi changed</summary><p>Just turn it on. If it can't find the old WiFi, it shows setup steps on the screen within about a minute. You can also go to <b>WiFi</b> here and pick a network.</p></details>
     <details><summary>The screen is black</summary><p>It may be in night mode. Tap the screen to wake it. You can change the times under <b>Screen</b>.</p></details>
+    <details><summary>How do I check the frame is doing OK?</summary><p>Open <b>Status</b>. It shows the temperature, free space, memory and network, and updates by itself.</p></details>
     <details><summary>Something looks stuck</summary><p>Go to <b>Frame</b> and tap <b>Reboot</b>, or unplug the frame for 10 seconds and plug it back in. Your photos are kept.</p></details>
   </div>
 </section>
@@ -209,8 +240,6 @@
     <div class="row"><div class="label">Setup hotspot name</div><input type="text" data-key="hotspot_ssid" maxlength="32"></div>
     <div class="row"><div><div class="label">Setup hotspot password</div><div class="hint">Leave empty for an open network (the setup page pops up by itself). Or 8+ characters.</div></div><input type="text" data-key="hotspot_password" maxlength="63" placeholder="Open network"></div>
   </div>
-  <h3>Status</h3>
-  <div class="card" id="sysInfo"></div>
   <h3>Power</h3>
   <div class="card">
     <div class="row"><div class="label">Restart the display</div><button class="btn" data-sys="restart-display">Restart display</button></div>
@@ -260,7 +289,8 @@ function openTab(name) {
   history.replaceState(null, "", "#" + name);
   if (name === "photos") loadPhotos();
   if (name === "wifi") scan(true);
-  if (name === "system") loadSys();
+  clearInterval(openTab.st);
+  if (name === "status") { loadStatus(); openTab.st = setInterval(() => { if (!document.hidden) loadStatus(); }, 3000); }
 }
 qsa("nav .tab").forEach(b => b.onclick = () => openTab(b.dataset.tab));
 $("back").onclick = () => location.href = PF.isKiosk ? "/frame" : "/";
@@ -449,10 +479,63 @@ function renderNet(n) {
 }
 
 /* ---------- system ---------- */
-async function loadSys() {
-  const r = await (await fetch("/api/system/info")).json();
-  $("sysInfo").innerHTML = [["Photos", r.photos], ["Free space", `${r.disk_free_gb} GB of ${r.disk_total_gb} GB`], ["Temperature", r.temperature || "n/a"], ["Up for", r.uptime], ["Network name", r.hostname + ".local"]]
-    .map(([k, v]) => `<div class="row"><div class="label">${k}</div><div class="muted" style="font-size:18px">${esc(v)}</div></div>`).join("");
+function fmtBytes(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e7 ? Math.round(b / 1e6) + " MB" : (b / 1e6).toFixed(1) + " MB"; }
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d} day${d > 1 ? "s" : ""}, ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+}
+function chip(level, text) { return `<span class="chip"><span class="dot ${level}"></span>${text}</span>`; }
+function meter(id, pct) { $(id).style.width = Math.max(0, Math.min(100, pct)) + "%"; }
+async function loadStatus() {
+  let r;
+  try { r = await (await fetch("/api/system/info")).json(); $("live").classList.remove("stale"); }
+  catch (e) { $("live").classList.add("stale"); $("live").lastChild.textContent = "Can't reach the frame right now"; return; }
+  $("live").lastChild.textContent = "Live, updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+
+  const t = r.temp_c;
+  $("tempV").textContent = t == null ? "n/a" : t.toFixed(1) + " °C";
+  meter("tempM", t == null ? 0 : t / 85 * 100);
+  $("tempChip").innerHTML = t == null ? "" : t < 65 ? chip("ok", "Normal") : t < 80 ? chip("warn", "Warm") : chip("bad", "Hot");
+  $("tempS").textContent = t == null ? "No sensor found" : t < 80 ? "The Pi slows itself down above 80 °C" : "Give it more air or move it out of the sun";
+
+  const c = r.cpu_percent;
+  $("cpuV").innerHTML = c == null ? "n/a" : `${Math.round(c)}<small>%</small>`;
+  meter("cpuM", c || 0);
+  $("cpuS").textContent = [r.cpu_count + " cores", r.cpu_mhz && r.cpu_mhz + " MHz", r.load && "load " + r.load[0].toFixed(2)].filter(Boolean).join(" · ");
+
+  const m = r.memory;
+  if (m) {
+    const p = m.used / m.total * 100;
+    $("memV").innerHTML = `${Math.round(p)}<small>% used</small>`;
+    meter("memM", p);
+    $("memS").textContent = `${fmtBytes(m.used)} of ${fmtBytes(m.total)}`;
+    $("memChip").innerHTML = p > 90 ? chip("warn", "High") : "";
+  } else { $("memV").textContent = "n/a"; }
+
+  const d = r.disk, dp = d.used / d.total * 100;
+  $("diskV").innerHTML = `${fmtBytes(d.free)}<small>free</small>`;
+  meter("diskM", dp);
+  $("diskS").textContent = `${fmtBytes(d.used)} of ${fmtBytes(d.total)} used · photos take ${fmtBytes(d.photos)}`;
+  $("diskChip").innerHTML = d.free < 1e9 || dp > 95 ? chip("bad", "Almost full") : dp > 85 ? chip("warn", "Getting full") : "";
+
+  const n = r.network, pw = r.power;
+  const power = !pw ? null
+    : pw.low_power_now ? chip("bad", "Low power now") + `<div class="hint">Try a stronger power supply (5V 3A for a Pi 4)</div>`
+    : pw.hot_now || pw.slowed_now ? chip("warn", "Slowed down to stay cool")
+    : pw.low_power_before ? chip("warn", "Low power since last restart") + `<div class="hint">Try a stronger power supply (5V 3A for a Pi 4)</div>`
+    : chip("ok", "OK");
+  const net = n.mode === "hotspot" ? "Setup hotspot is on"
+    : n.ssid ? `WiFi “${esc(n.ssid)}”` + (n.signal != null ? `, signal ${n.signal}%` : "")
+    : n.via === "ethernet" ? "Network cable" : n.mode === "connected" ? "Connected" : "Not connected";
+  const rows = [
+    power && ["Power", power],
+    ["Network", net],
+    ["Address", esc(n.ip) + `<div class="hint">${esc(r.hostname)}.local</div>`],
+    ["Photos", r.photos + (r.photos_hidden ? ` <span class="hint">(${r.photos_hidden} hidden)</span>` : "")],
+    ["Up for", r.uptime_s != null ? fmtUptime(r.uptime_s) : "n/a"],
+    r.model && ["Device", esc(r.model)],
+  ].filter(Boolean);
+  $("statusRows").innerHTML = rows.map(([k, v]) => `<div class="row"><div class="label">${k}</div><div class="val">${v}</div></div>`).join("");
 }
 qsa("[data-sys]").forEach(b => b.onclick = () => {
   const a = b.dataset.sys, label = b.textContent;

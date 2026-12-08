@@ -9,8 +9,9 @@ Turns a Raspberry Pi with a touchscreen into a photo frame that:
   - **Photos:** the upload QR code, plus choosing which photos appear in the slideshow (hide/show without deleting) and deleting
   - **Screen:** brightness, screen rotation, sleep now, night schedule (screen off/on times; a tap wakes it)
   - **WiFi:** scan, connect (with an on-screen keyboard), hidden networks, forget saved networks, start the setup hotspot
+  - **Status:** a live check on the frame: CPU temperature, processor use, memory, storage (and how much the photos take), power supply warnings, network, address, photo count and uptime. Refreshes every few seconds.
   - **Help:** short answers to common questions, readable right on the frame
-  - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, temperature/disk/uptime, restart display, reboot, shut down
+  - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, restart display, reboot, shut down
 - **Sets up WiFi on first boot.** If the frame can't reach any WiFi, it starts an open network called **PhotoFrame-Setup** (no password). Join it on a phone and a "sign in to network" page pops up by itself, just like hotel WiFi. Pick your home WiFi, type its password, and the frame connects. It then shows a QR code for adding photos. You can also set up WiFi straight on the touchscreen.
 - **Survives power cuts.** If the router comes back slower than the Pi, the frame keeps retrying your saved WiFi every 5 minutes while nobody is using the setup hotspot.
 
