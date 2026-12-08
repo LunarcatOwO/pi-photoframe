@@ -355,6 +355,9 @@ qsa(".timepick").forEach(tp => {
 async function loadPhotos() {
   const r = await (await fetch("/api/photos")).json();
   photos = r.photos.slice().reverse();
+  const ids = new Set(photos.map(p => p.id));
+  [...selected].forEach(id => ids.has(id) || selected.delete(id));  // removed elsewhere
+  if (selecting) updateSel();
   const nHidden = photos.filter(p => p.hidden).length;
   $("photoCount").textContent = photos.length ? `(${photos.length}${nHidden ? `, ${nHidden} hidden` : ""})` : "";
   const g = $("grid");
@@ -630,6 +633,12 @@ PF.enableKeyboard();
 openTab((location.hash || "#photos").slice(1));
 window.addEventListener("hashchange", () => openTab(location.hash.slice(1)));
 poll();
+/* Photos added, removed or hidden elsewhere show up here straight away */
+PF.watch((now, before) => {
+  if (now.photos === before.photos) return;
+  if ($("tab-photos").classList.contains("active")) loadPhotos();
+  if ($("tab-status").classList.contains("active")) loadStatus();
+});
 </script>
 </body>
 </html>

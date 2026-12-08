@@ -77,9 +77,11 @@ app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024  # 1 GB per request
 
 lock = threading.RLock()
+changed = threading.Condition(lock)  # notified when photos or settings change
+_boot = int(time.time()) % 100000 * 1000  # so versions don't repeat after a restart
 state = {
-    "settings_version": 0,
-    "photos_version": 0,
+    "settings_version": _boot,
+    "photos_version": _boot,
     "net_mode": "unknown",       # connected | hotspot | connecting | offline | unknown
     "connect_result": None,      # {ssid, ok, message, time}
     "wake_until": 0.0,
@@ -235,8 +237,9 @@ def delete_photo(pid):
 
 
 def bump(key):
-    with lock:
+    with changed:
         state[key] += 1
+        changed.notify_all()
 
 
 # --------------------------------------------------------------------------- network
@@ -654,6 +657,20 @@ def api_state():
     })
 
 
+@app.route("/api/changes")
+def api_changes():
+    """Long poll: answers as soon as photos or settings differ from the versions the
+    page already has (or after `wait` seconds), so pages update live without
+    hammering the Pi."""
+    p = request.args.get("photos", type=int)
+    s = request.args.get("settings", type=int)
+    wait = min(max(request.args.get("wait", 25, type=float), 0), 30)
+    with changed:
+        changed.wait_for(lambda: state["photos_version"] != p or state["settings_version"] != s, timeout=wait)
+        out = {"photos": state["photos_version"], "settings": state["settings_version"]}
+    return jsonify(out)
+
+
 @app.route("/api/photos")
 def api_photos():
     return jsonify({"photos": list_photos(), "version": state["photos_version"]})
@@ -735,6 +752,7 @@ def api_settings():
         settings = new
         save_settings(settings)
         state["settings_version"] += 1
+        changed.notify_all()
     if "brightness" in data and not state["sleeping"]:
         apply_backlight(True)
     if any(k.startswith("sleep") for k in data):

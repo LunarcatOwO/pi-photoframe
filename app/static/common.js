@@ -123,5 +123,26 @@ const PF = (() => {
     return qr(pw ? `WIFI:T:WPA;S:${esc(ssid)};P:${esc(pw)};;` : `WIFI:T:nopass;S:${esc(ssid)};;`);
   }
 
-  return { isKiosk, api, pin, setPin, applyRotation, rotateDelta, enableKeyboard, hideKb, qr, wifiQr, rotation: 0 };
+  /* Live updates: calls cb({photos, settings}, previous) whenever photos or settings
+     change anywhere (the frame, a phone, another computer). Uses a long poll, so the
+     server answers the moment something changes and otherwise stays quiet. */
+  function watch(cb) {
+    let v = null;
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    (async () => {
+      for (;;) {
+        try {
+          const q = v ? `photos=${v.photos}&settings=${v.settings}&wait=25` : "wait=0";
+          const r = await fetch("/api/changes?" + q, { cache: "no-store" });
+          if (!r.ok) throw new Error(r.status);
+          const j = await r.json();
+          if (v && (j.photos !== v.photos || j.settings !== v.settings)) { try { cb(j, v); } catch (e) { console.error(e); } }
+          v = j;
+          await sleep(250);
+        } catch (e) { await sleep(3000); }  // offline or restarting: try again soon
+      }
+    })();
+  }
+
+  return { isKiosk, api, watch, pin, setPin, applyRotation, rotateDelta, enableKeyboard, hideKb, qr, wifiQr, rotation: 0 };
 })();

@@ -285,6 +285,11 @@ async function poll() {
   setTimeout(poll, 3000);
 }
 
+/* React right away when photos change from a phone (the 3 s poll catches the rest) */
+PF.watch(async now => {
+  if (ver.p !== -1 && now.photos !== ver.p) { ver.p = now.photos; await loadPhotos(true); $("count").textContent = photos.length ? `${pos + 1} / ${photos.length}` : ""; updateScreens(); }
+});
+
 /* ---------- touch handling ---------- */
 let hideT, down = null;
 function showHint() {

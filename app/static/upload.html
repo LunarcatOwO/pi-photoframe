@@ -142,6 +142,9 @@ const drop = $("drop");
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", e => upload([...e.dataTransfer.files]));
 refresh();
+/* Stay in sync when photos are added or removed elsewhere (on the frame, another phone) */
+PF.watch(() => refresh().catch(() => {}));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
 </script>
 </body>
 </html>
