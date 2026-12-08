@@ -2,8 +2,9 @@
 # Started by cage (photoframe-kiosk.service): waits for the server, then opens the
 # slideshow fullscreen in Chromium. If Chromium ever exits, systemd restarts it.
 URL="${PF_URL:-http://localhost/frame}"
-for _ in $(seq 1 90); do
-  curl -fs -o /dev/null "${URL%/frame}/api/state" && break
+# Wait for the server however long it takes (a slow SD card on first boot can
+# take a while), so the screen never gets stuck on a browser error page.
+until curl -fs -o /dev/null "${URL%/frame}/api/state"; do
   sleep 1
 done
 CHROME="$(command -v chromium || command -v chromium-browser)"

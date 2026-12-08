@@ -417,15 +417,26 @@ async function scan(rescan) {
       list.innerHTML = r.networks.map((n, i) => `<div class="net" data-i="${i}">${bars(n.signal)}<span class="name">${esc(n.ssid)}</span>${n.active ? '<span class="tag">CONNECTED</span>' : ""}${n.secure ? "🔒" : ""}</div>`).join("");
       qsa(".net[data-i]", list).forEach(el => el.onclick = () => connectDialog(r.networks[el.dataset.i], r.saved.includes(r.networks[el.dataset.i].ssid)));
     }
-    const sl = $("savedList");
-    sl.innerHTML = r.saved && r.saved.length ? r.saved.map((s, i) => `<div class="net"><span class="name">${esc(s)}</span><button class="btn danger" data-forget="${i}" style="min-height:44px">Forget</button></div>`).join("")
-      : `<div class="net muted">None</div>`;
-    qsa("[data-forget]", sl).forEach(b => b.onclick = () => {
-      const name = r.saved[b.dataset.forget];
-      modal({ title: `Forget “${name}”?`, body: "The frame won't connect to it automatically any more.", actions: [{ label: "Cancel" },
-        { label: "Forget", cls: "danger solid", onClick: async () => { await PF.api("/api/wifi/forget", { json: { name } }); scan(false); } }] });
-    });
+    const sl = $("savedList"), profs = r.profiles || (r.saved || []).map(n => ({ name: n, ssid: n }));
+    sl.innerHTML = profs.length ? profs.map((p, i) => `<div class="net"><span class="name">${esc(p.ssid)}</span>${p.active ? '<span class="tag">CONNECTED</span>' : ""}<button class="btn danger" data-forget="${i}" style="min-height:44px">Forget</button></div>`).join("")
+      : `<div class="net muted">None yet. Networks you connect to are saved here.</div>`;
+    qsa("[data-forget]", sl).forEach(b => b.onclick = () => forgetDialog(profs[b.dataset.forget]));
   } catch (e) {}
+}
+function forgetDialog(p) {
+  const others = $("savedList").querySelectorAll("[data-forget]").length > 1;
+  const body = !p.active ? "The frame won't connect to it by itself any more. You can add it again later with its password."
+    : "The frame is using this network right now and will disconnect. "
+      + (others ? "It will try your other saved networks, and start the setup hotspot if none work." : "It will start the setup hotspot so you can pick a new network.")
+      + (PF.isKiosk ? "" : " This phone or computer may lose its connection to the frame.");
+  modal({ title: `Forget “${p.ssid}”?`, body, actions: [{ label: "Cancel" },
+    { label: "Forget", cls: "danger solid", onClick: async () => {
+      try {
+        const r = await PF.api("/api/wifi/forget", { json: p.uuid ? { uuid: p.uuid } : { name: p.name } });
+        toast(r.ok ? `Forgot “${p.ssid}”` : (r.message || "Couldn't forget that network"));
+      } catch (e) { toast(p.active ? `Forgot “${p.ssid}”` : "Couldn't forget that network"); }
+      setTimeout(() => scan(false), 1500);
+    } }] });
 }
 function connectDialog(n, saved) {
   const needPw = n.secure && !saved;

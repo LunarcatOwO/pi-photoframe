@@ -3,6 +3,8 @@ Description=PhotoFrame kiosk display (cage + Chromium on tty1)
 After=systemd-user-sessions.service plymouth-quit-wait.service getty@tty1.service photoframe.service
 Wants=photoframe.service
 Conflicts=getty@tty1.service
+# never give up restarting, so the frame always comes back by itself
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

@@ -2,6 +2,8 @@
 Description=PhotoFrame server (slideshow, uploads, settings, WiFi)
 After=network.target NetworkManager.service
 Wants=NetworkManager.service
+# never give up restarting, so the frame always comes back by itself
+StartLimitIntervalSec=0
 
 [Service]
 User=__USER__

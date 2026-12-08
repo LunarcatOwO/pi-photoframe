@@ -318,14 +318,28 @@ def scan_wifi(rescan=True):
     return res if res else state["scan_cache"]
 
 
-def saved_wifi():
-    rc, out, _ = sh(["nmcli", "-t", "-f", "NAME,TYPE,AUTOCONNECT", "con", "show"])
+def saved_profiles():
+    """Saved WiFi connections as [{name, uuid, ssid, active}] (not the setup hotspot).
+
+    The connection name can differ from the network name, e.g. "preconfigured"
+    when WiFi was set up in Raspberry Pi Imager, so the SSID is read separately."""
+    rc, out, _ = sh(["nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "con", "show"])
     res = []
     for line in out.splitlines():
         f = split_terse(line)
-        if len(f) >= 2 and f[1] in ("802-11-wireless", "wifi") and f[0] != HOTSPOT_CON:
-            res.append(f[0])
+        if len(f) >= 4 and f[2] in ("802-11-wireless", "wifi") and f[0] != HOTSPOT_CON:
+            _, ssid, _ = sh(["nmcli", "-g", "802-11-wireless.ssid", "con", "show", "uuid", f[1]])
+            ssid = ssid.strip().replace("\\:", ":") or f[0]
+            res.append({"name": f[0], "uuid": f[1], "ssid": ssid, "active": f[3] == "yes"})
     return res
+
+
+def saved_wifi():
+    return [p["ssid"] for p in saved_profiles()]
+
+
+def profile_for(ssid):
+    return next((p for p in saved_profiles() if p["ssid"] == ssid), None)
 
 
 def ensure_hotspot_profile():
@@ -403,7 +417,8 @@ def do_connect(ssid, password, hidden):
     with lock:
         state["net_mode"] = "connecting"
         state["connect_result"] = {"ssid": ssid, "ok": None, "message": "Connecting…", "time": time.time()}
-    was_saved = ssid in saved_wifi()
+    prof = profile_for(ssid)
+    was_saved = prof is not None
     if hotspot_active():
         stop_hotspot()
         time.sleep(2)
@@ -411,10 +426,10 @@ def do_connect(ssid, password, hidden):
     time.sleep(3)
     wdev = wifi_device() or "wlan0"
     if was_saved and not password:
-        args = ["nmcli", "--wait", "40", "con", "up", "id", ssid]
+        args = ["nmcli", "--wait", "40", "con", "up", "uuid", prof["uuid"]]
     else:
         if was_saved:
-            sh(["nmcli", "con", "delete", "id", ssid])
+            sh(["nmcli", "con", "delete", "uuid", prof["uuid"]])
         args = ["nmcli", "--wait", "40", "dev", "wifi", "connect", ssid, "ifname", wdev]
         if password:
             args += ["password", password]
@@ -750,7 +765,7 @@ def api_wifi_scan():
     if not has_nmcli():
         return jsonify({"networks": [], "saved": [], "error": "NetworkManager not available"})
     return jsonify({"networks": scan_wifi(rescan=request.args.get("rescan", "1") == "1"),
-                    "saved": saved_wifi(), "hotspot": hotspot_active()})
+                    "saved": saved_wifi(), "profiles": saved_profiles(), "hotspot": hotspot_active()})
 
 
 @app.route("/api/wifi/connect", methods=["POST"])
@@ -767,12 +782,26 @@ def api_wifi_connect():
 
 @app.route("/api/wifi/forget", methods=["POST"])
 def api_wifi_forget():
+    """Forget a saved WiFi network. Accepts {uuid} (preferred) or {name}."""
     require_pin()
-    name = (request.get_json(silent=True) or {}).get("name", "")
-    if not name or name == HOTSPOT_CON:
-        return jsonify({"ok": False}), 400
-    rc, _, err = sh(["nmcli", "con", "delete", "id", name])
-    return jsonify({"ok": rc == 0, "message": err.strip()})
+    data = request.get_json(silent=True) or {}
+    uuid, name = str(data.get("uuid") or ""), str(data.get("name") or "")
+    prof = next((p for p in saved_profiles() if (uuid and p["uuid"] == uuid) or (not uuid and name in (p["name"], p["ssid"]))), None)
+    if not prof:
+        return jsonify({"ok": False, "message": "That network isn't saved"}), 400
+    rc, _, err = sh(["nmcli", "con", "delete", "uuid", prof["uuid"]])
+    if rc == 0 and prof["active"]:
+        # We just dropped the network we were on: try the other saved ones,
+        # or bring up the setup hotspot so the frame can be set up again.
+        def recover():
+            time.sleep(2)
+            if not uplink():
+                if saved_profiles():
+                    try_known_networks()
+                else:
+                    start_hotspot()
+        threading.Thread(target=recover, daemon=True).start()
+    return jsonify({"ok": rc == 0, "was_active": prof["active"], "message": err.strip().replace("Error: ", "")})
 
 
 @app.route("/api/wifi/hotspot", methods=["POST"])
