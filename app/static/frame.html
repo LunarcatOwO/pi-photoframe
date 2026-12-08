@@ -239,11 +239,11 @@ function updateScreens() {
     $("hsPw").textContent = net.hotspot_password ? `(password ${net.hotspot_password})` : "";
     const wq = PF.wifiQr(net.hotspot_ssid, net.hotspot_password);
     if ($("wifiQr").dataset.u !== wq) { $("wifiQr").src = wq; $("wifiQr").dataset.u = wq; }
-    $("setupUrl").textContent = net.url.replace("http://", "").replace(/\/$/, "");
+    $("setupUrl").textContent = net.url.replace(/\/$/, "");
   } else if (net.url) {
-    const short = net.url.replace("http://", "").replace(/\/$/, "");
+    const short = net.url.replace(/\/$/, "");
     $("emptyUrl").textContent = $("infoUrl").textContent = short;
-    const alt = net.hostname_url.replace("http://", "").replace(/\/$/, "");
+    const alt = net.hostname_url.replace(/\/$/, "");
     $("emptyAlt").textContent = "or " + alt;
     $("infoAlt").textContent = `or ${alt}` + (net.ssid ? ` · your phone needs to be on “${net.ssid}”` : "");
     $("emptyWifi").textContent = net.ssid ? `Your phone needs to be on the same WiFi as the frame (“${net.ssid}”).` : "Your phone needs to be on the same WiFi as the frame.";

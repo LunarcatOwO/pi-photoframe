@@ -226,6 +226,7 @@
     <details><summary>How do I stop a photo from showing?</summary><p>Open <b>Photos</b>, tap the photo and choose <b>Hide from slideshow</b>. You can show it again the same way.</p></details>
     <details><summary>The frame moved to a new home or the WiFi changed</summary><p>Just turn it on. If it can't find the old WiFi, it shows setup steps on the screen within about a minute. You can also go to <b>WiFi</b> here and pick a network.</p></details>
     <details><summary>The screen is black</summary><p>It may be in night mode. Tap the screen to wake it. You can change the times under <b>Screen</b>.</p></details>
+    <details><summary>My phone says the page isn't secure or won't open</summary><p>The frame's upload page works on your home WiFi only, so it uses a plain <b>http://</b> address instead of https. Make sure the address starts with <b>http://</b>. If your browser shows a warning, choose <b>Continue</b> or <b>Visit site</b>. If it has a setting like "HTTPS-only" or "Always use secure connections", allow this one address or turn that setting off for it.</p></details>
     <details><summary>How do I check the frame is doing OK?</summary><p>Open <b>Status</b>. It shows the temperature, free space, memory and network, and updates by itself.</p></details>
     <details><summary>Something looks stuck</summary><p>Go to <b>Frame</b> and tap <b>Reboot</b>, or unplug the frame for 10 seconds and plug it back in. Your photos are kept.</p></details>
   </div>
@@ -499,9 +500,9 @@ function renderNet(n) {
     if (lastResultTime) { toast(cr.ok ? `Connected to ${cr.ssid}` : `Couldn't connect: ${cr.message}`); if (cr.ok) { closeModal(); scan(false); } }
     lastResultTime = cr.time;
   }
-  const short = n.url.replace("http://", "").replace(/\/$/, "");
+  const short = n.url.replace(/\/$/, "");
   $("addUrl").textContent = short;
-  $("addAlt").textContent = n.mode === "hotspot" ? `First join WiFi “${n.hotspot_ssid}”` : "or " + n.hostname_url.replace("http://", "").replace(/\/$/, "");
+  $("addAlt").textContent = n.mode === "hotspot" ? `First join WiFi “${n.hotspot_ssid}”` : "or " + n.hostname_url.replace(/\/$/, "");
   if ($("addQr").dataset.u !== n.url) { $("addQr").src = PF.qr(n.url); $("addQr").dataset.u = n.url; }
 }
 
