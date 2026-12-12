@@ -80,12 +80,6 @@
   .dialog input { width: 100%; margin-top: 10px; }
   body.osk-open .modal { align-items: flex-start; padding-top: 20px; }
 
-  .faq details { border-bottom: 1px solid var(--line); }
-  .faq details:last-child { border-bottom: none; }
-  .faq summary { padding: 20px 22px; font-size: 19px; font-weight: 800; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
-  .faq summary::after { content: "+"; color: var(--accent); font-size: 26px; line-height: 1; }
-  .faq details[open] summary::after { content: "−"; }
-  .faq p { margin: 0; padding: 0 22px 20px; font-size: 17px; line-height: 1.5; color: var(--muted); }
   /* status */
   .live { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--muted); margin: -8px 0 18px; }
   .live i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
@@ -123,7 +117,6 @@
   <button class="tab" data-tab="display"><svg viewBox="0 0 24 24"><path d="M20 15.31 23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/></svg>Screen</button>
   <button class="tab" data-tab="wifi"><svg viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.237 4.237 0 0 0-6 0zm-4-4 2 2a7.074 7.074 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>WiFi</button>
   <button class="tab" data-tab="status"><svg viewBox="0 0 24 24"><path d="m20.38 8.57-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></svg>Status</button>
-  <button class="tab" data-tab="help"><svg viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></svg>Help</button>
   <button class="tab" data-tab="system"><svg viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7A6.995 6.995 0 0 1 7.58 6.58L6.17 5.17A8.932 8.932 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg>Frame</button>
 </nav>
 
@@ -216,20 +209,6 @@
   </div>
   <h3>Details</h3>
   <div class="card" id="statusRows"></div>
-</section>
-
-<section id="tab-help">
-  <h1>Help</h1>
-  <div class="card faq">
-    <details open><summary>How do I add photos?</summary><p>Tap the slideshow, then <b>Add photos</b>. Scan the code with your phone camera and choose photos. Your phone needs to be on the same WiFi as the frame.</p></details>
-    <details><summary>How do I find the upload page again on my phone?</summary><p>Scan the code again, or save the upload page to your home screen. The upload page shows how the first time you open it.</p></details>
-    <details><summary>How do I stop a photo from showing?</summary><p>Open <b>Photos</b>, tap the photo and choose <b>Hide from slideshow</b>. You can show it again the same way.</p></details>
-    <details><summary>The frame moved to a new home or the WiFi changed</summary><p>Just turn it on. If it can't find the old WiFi, it shows setup steps on the screen within about a minute. You can also go to <b>WiFi</b> here and pick a network.</p></details>
-    <details><summary>The screen is black</summary><p>It may be in night mode. Tap the screen to wake it. You can change the times under <b>Screen</b>.</p></details>
-    <details><summary>My phone says the page isn't secure or won't open</summary><p>The frame's upload page works on your home WiFi only, so it uses a plain <b>http://</b> address instead of https. Make sure the address starts with <b>http://</b>. If your browser shows a warning, choose <b>Continue</b> or <b>Visit site</b>. If it has a setting like "HTTPS-only" or "Always use secure connections", allow this one address or turn that setting off for it.</p></details>
-    <details><summary>How do I check the frame is doing OK?</summary><p>Open <b>Status</b>. It shows the temperature, free space, memory and network, and updates by itself.</p></details>
-    <details><summary>Something looks stuck</summary><p>Go to <b>Frame</b> and tap <b>Reboot</b>, or unplug the frame for 10 seconds and plug it back in. Your photos are kept.</p></details>
-  </div>
 </section>
 
 <section id="tab-system">

@@ -29,5 +29,3 @@ Tap the frame, then **Settings** → **Photos**. Tap a photo and choose **Hide f
 - **The screen is black:** it may be in night mode. Tap the screen.
 - **New WiFi or moved house:** just turn it on. It shows the setup steps again by itself.
 - **It seems stuck:** unplug it for 10 seconds and plug it back in. Your photos are kept.
-
-More answers are under **Settings** → **Help** on the frame.
