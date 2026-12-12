@@ -108,7 +108,7 @@ journalctl -u photoframe-kiosk -n 100               # display log
 sudo systemctl restart photoframe-kiosk             # restart the display
 ```
 
-- **Black screen with a cursor, or nothing at all:** check the kiosk log above. Make sure `/boot/firmware/config.txt` still has `dtoverlay=vc4-kms-v3d` (it does by default).
+- **Black screen, or nothing at all:** check the kiosk log above. Make sure `/boot/firmware/config.txt` still has `dtoverlay=vc4-kms-v3d` (it does by default).
 - **WiFi list is empty while the setup hotspot is on:** the Pi's WiFi chip can't scan well while it is running a hotspot. Use **Other / hidden network** and type the name, or tap **Try saved WiFi**.
 - **Need a terminal on the Pi:** SSH in, or press Ctrl+Alt+F2 on a keyboard plugged into the Pi.
 

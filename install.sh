@@ -121,6 +121,7 @@ rm -rf "$DEST/scripts" && cp -r "$SRC/scripts" "$DEST/scripts"
 chown -R root:root "$DEST/app" "$DEST/scripts"
 ln -sf "$DEST/scripts/photoframe" /usr/local/bin/photoframe   # photoframe start|stop|status|update|logs
 chmod +x "$DEST/scripts/"*.sh
+rm -rf "$DEST/cursors" && python3 "$DEST/scripts/blank-cursor.py" "$DEST/cursors"   # hides the mouse pointer on the frame
 mkdir -p "$DATA"
 chown -R "$PF_USER:$PF_USER" "$DATA"
 usermod -aG video,render,input "$PF_USER" 2>/dev/null || usermod -aG video "$PF_USER"

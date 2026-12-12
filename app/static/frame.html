@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="/static/common.css">
 <style>
   html, body { overflow: hidden; background: #000; cursor: none; user-select: none; touch-action: none; }
+  /* photo frame mode: never show a mouse pointer, overlays included */
+  *, *::before, *::after { cursor: none !important; }
   #stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
   .slide { position: absolute; inset: 0; will-change: opacity, transform; }
   .slide img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

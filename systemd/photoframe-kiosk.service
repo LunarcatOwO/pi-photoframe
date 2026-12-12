@@ -20,6 +20,9 @@ StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
+# invisible mouse cursor (made by install.sh), so no pointer shows from boot on
+Environment=XCURSOR_PATH=/opt/photoframe/cursors
+Environment=XCURSOR_THEME=default
 ExecStart=/usr/bin/cage -d -s -- /opt/photoframe/scripts/kiosk.sh
 Restart=always
 RestartSec=3
