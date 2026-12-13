@@ -931,7 +931,39 @@ def power_status():
     except Exception:
         return None
     return {"low_power_now": bool(bits & 0x1), "slowed_now": bool(bits & 0x6), "hot_now": bool(bits & 0x8),
-            "low_power_before": bool(bits & 0x10000), "slowed_before": bool(bits & 0x60000)}
+            "low_power_before": bool(bits & 0x10000), "slowed_before": bool(bits & 0x60000),
+            "input_volts": input_volts()}
+
+
+def input_volts():
+    """The 5V supply voltage the Pi is actually getting, in volts, or None.
+
+    Only a Pi 5 can measure this (its power chip reads EXT5V_V). A Pi 4 and older
+    have no way to measure the input, only the under-voltage alarm in get_throttled,
+    so this returns None there. vcgencmd measure_volts is the CPU core voltage, not
+    the supply, so it isn't used here.
+    """
+    if _volts_supported is False:
+        return None
+    rc, out, _ = sh(["vcgencmd", "pmic_read_adc", "EXT5V_V"], timeout=3)
+    m = re.search(r"EXT5V_V\s*volt\(\d+\)\s*=\s*([0-9.]+)", out)
+    try:
+        v = float(m.group(1)) if m else None
+    except ValueError:
+        return None
+    if rc == 124:  # timed out, try again next time
+        return None
+    _set_volts_supported(m is not None)
+    return round(v, 2) if v and 3.0 < v < 6.5 else None
+
+
+_volts_supported = None  # None = not tried yet; False = this Pi can't read it, stop asking
+
+
+def _set_volts_supported(ok):
+    global _volts_supported
+    if _volts_supported is None or ok:
+        _volts_supported = ok
 
 
 def wifi_signal():

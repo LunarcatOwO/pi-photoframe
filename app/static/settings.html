@@ -526,16 +526,29 @@ async function loadStatus() {
   $("diskChip").innerHTML = d.free < 1e9 || dp > 95 ? chip("bad", "Almost full") : dp > 85 ? chip("warn", "Getting full") : "";
 
   const n = r.network, pw = r.power;
-  const power = !pw ? null
-    : pw.low_power_now ? chip("bad", "Low power now") + `<div class="hint">Try a stronger power supply (5V 3A for a Pi 4)</div>`
-    : pw.hot_now || pw.slowed_now ? chip("warn", "Slowed down to stay cool")
-    : pw.low_power_before ? chip("warn", "Low power since last restart") + `<div class="hint">Try a stronger power supply (5V 3A for a Pi 4)</div>`
-    : chip("ok", "OK");
+  let power = null, slowed = null;
+  if (pw) {
+    // The Pi flags under-voltage below about 4.63 V. A Pi 5 can also measure the exact input; a Pi 4 can't.
+    const v = pw.input_volts, pi5 = /Pi 5|Pi 500|Compute Module 5/.test(r.model || "");
+    const psu = pi5 ? "the official 5V 5A (27 W) supply for a Pi 5" : "a 5V 3A supply, like the official Pi 4 one";
+    const reading = v != null ? `<b>${v.toFixed(2)} V</b> ` : "";
+    const verdict = pw.low_power_now ? chip("bad", "Too low")
+      : v != null && v < 4.8 ? chip("warn", "On the low side")
+      : chip("ok", "Enough");
+    const notes = [];
+    if (pw.low_power_now) notes.push(`Not getting enough power right now. Try ${psu} and a short, thick cable.`);
+    else if (pw.low_power_before) notes.push(`Dipped too low at some point since the last restart. If it keeps happening, try ${psu}.`);
+    else if (v != null && v < 4.8) notes.push(`Still working, but close to the 4.63 V limit.`);
+    if (v == null) notes.push(`${/Pi 4/.test(r.model || "") ? "A Pi 4" : "This Pi"} can't measure its exact voltage, only whether it drops under about 4.63 V.`);
+    power = reading + verdict + notes.map(t => `<div class="hint">${t}</div>`).join("");
+    if (!pw.low_power_now && (pw.hot_now || pw.slowed_now)) slowed = chip("warn", "Slowed down to stay cool");
+  }
   const net = n.mode === "hotspot" ? "Setup hotspot is on"
     : n.ssid ? `WiFi “${esc(n.ssid)}”` + (n.signal != null ? `, signal ${n.signal}%` : "")
     : n.via === "ethernet" ? "Network cable" : n.mode === "connected" ? "Connected" : "Not connected";
   const rows = [
-    power && ["Power", power],
+    power && ["Power supply", power],
+    slowed && ["Speed", slowed],
     ["Network", net],
     ["Address", esc(n.ip) + `<div class="hint">${esc(r.hostname)}.local</div>`],
     ["Photos", r.photos + (r.photos_hidden ? ` <span class="hint">(${r.photos_hidden} hidden)</span>` : "")],
