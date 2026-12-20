@@ -14,7 +14,10 @@ html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: 
 h1, h2 { font-weight: 800; letter-spacing: -.01em; }
 button, input, select { font: inherit; color: inherit; }
 
-/* rotation for the Pi's own screen */
+/* rotation for the Pi's own screen. --vw/--vh are 1% of the page's own width and
+   height, which swap with the screen's when the page is turned sideways. */
+:root { --vw: 1vw; --vh: 1vh; }
+html.rot90, html.rot270 { --vw: 1vh; --vh: 1vw; }
 html.rot90 body, html.rot270 body { position: fixed; top: 0; left: 0; width: 100vh; height: 100vw; transform-origin: top left; }
 html.rot90 body { transform: rotate(90deg) translateY(-100%); }
 html.rot270 body { transform: rotate(-90deg) translateX(-100%); }
@@ -33,7 +36,7 @@ html.rot180 body { position: fixed; inset: 0; transform: rotate(180deg); }
 .osk { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; background: #e9e7e2; border-top: 1px solid var(--line);
   padding: 8px; display: none; flex-direction: column; gap: 6px; }
 .osk.show { display: flex; }
-body.osk-open .page-scroll { padding-bottom: 300px; }
+html body.osk-open .page-scroll { padding-bottom: 300px; }
 .osk-row { display: flex; gap: 6px; justify-content: center; }
 .osk-key { flex: 1 1 0; max-width: 90px; height: 50px; border-radius: 12px; border: none; background: #fffcf7;
   font-size: 22px; color: var(--text); box-shadow: 0 1px 0 #cfccc4; font-family: var(--sans); }

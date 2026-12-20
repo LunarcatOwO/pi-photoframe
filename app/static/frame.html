@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Photo Frame</title>
 <link rel="stylesheet" href="/static/common.css">
+<script src="/static/common.js"></script>
 <style>
   html, body { overflow: hidden; background: #000; cursor: none; user-select: none; touch-action: none; }
   /* photo frame mode: never show a mouse pointer, overlays included */
@@ -33,21 +34,21 @@
   .t-kenburns .slide.kb-b .fg { transform: scale(1.12) translate(2%, 1.5%); }
 
   /* overlays: warm paper screens */
-  .screen { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: 5vw;
-    padding: 4vh 6vw; color: var(--text); cursor: default;
+  .screen { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: calc(5 * var(--vw));
+    padding: calc(4 * var(--vh)) calc(6 * var(--vw)); color: var(--text); cursor: default;
     background: var(--bg); }
   .screen.show { display: flex; }
-  .screen h1 { font-size: clamp(28px, 5.4vw, 60px); margin: 0 0 .25em; line-height: 1.05; }
-  .screen p { font-size: clamp(15px, 2.2vw, 24px); color: var(--muted); margin: .35em 0; line-height: 1.4; }
+  .screen h1 { font-size: clamp(28px, calc(5.4 * var(--vw)), 60px); margin: 0 0 .25em; line-height: 1.05; }
+  .screen p { font-size: clamp(15px, calc(2.2 * var(--vw)), 24px); color: var(--muted); margin: .35em 0; line-height: 1.4; }
   .screen .col { max-width: 560px; text-align: left; }
-  .note { font-size: clamp(16px, 2.4vw, 26px); color: var(--text); margin-top: .8em; padding-left: .8em; border-left: 4px solid var(--accent); }
-  .url { font-size: clamp(18px, 3vw, 34px); font-weight: 800; color: var(--accent2); }
+  .note { font-size: clamp(16px, calc(2.4 * var(--vw)), 26px); color: var(--text); margin-top: .8em; padding-left: .8em; border-left: 4px solid var(--accent); }
+  .url { font-size: clamp(18px, calc(3 * var(--vw)), 34px); font-weight: 800; color: var(--accent2); }
   .qr { width: clamp(120px, 26vmin, 270px); height: auto; display: block; }
   .steps { list-style: none; padding: 0; margin: .6em 0 0; counter-reset: s; }
-  .steps li { counter-increment: s; position: relative; padding-left: 2.2em; margin: .55em 0; font-size: clamp(15px, 2.2vw, 24px); line-height: 1.35; }
+  .steps li { counter-increment: s; position: relative; padding-left: 2.2em; margin: .55em 0; font-size: clamp(15px, calc(2.2 * var(--vw)), 24px); line-height: 1.35; }
   .steps li::before { content: counter(s); position: absolute; left: 0; top: .05em; width: 1.5em; height: 1.5em; border-radius: 50%;
     background: var(--accent); color: #fff; font-weight: 800; font-size: .9em; display: flex; align-items: center; justify-content: center; }
-  .small { font-size: clamp(13px, 1.7vw, 18px) !important; }
+  .small { font-size: clamp(13px, calc(1.7 * var(--vw)), 18px) !important; }
   .gear { position: absolute; right: 18px; bottom: 16px; min-height: 46px; font-size: 16px; padding: 0 18px; }
   #sleep { background: #000; }
 
@@ -67,7 +68,7 @@
     font-size: 18px; font-weight: 700; opacity: 0; transition: opacity .6s; pointer-events: none; backdrop-filter: blur(6px); }
   #hint.show { opacity: 1; }
 
-  #clock { position: absolute; right: 3vw; bottom: 3vh; font-size: clamp(28px, 6vw, 72px); font-weight: 300;
+  #clock { position: absolute; right: calc(3 * var(--vw)); bottom: calc(3 * var(--vh)); font-size: clamp(28px, calc(6 * var(--vw)), 72px); font-weight: 300;
     text-shadow: 0 2px 12px #000a; display: none; color: #fff; }
   body.clock #clock { display: block; transition: opacity .3s; }
   body.ctl #clock { opacity: 0; }
@@ -76,9 +77,23 @@
   #banner.show { display: block; }
   #info { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); backdrop-filter: blur(6px); }
   #info.show { display: flex; cursor: default; }
+
+  /* tall pages (screen turned sideways): stack the QR code above the text */
+  html.portrait .screen, html.portrait .infocard { flex-direction: column; text-align: center; }
+  html.portrait .screen .col { text-align: left; }
+  html.portrait .screen { gap: calc(4 * var(--vh)); padding-bottom: 90px; }
+  html.portrait .gear { left: 50%; right: auto; transform: translateX(-50%); }
+  html.portrait .infocard { padding: 26px 28px; gap: 22px; }
+  html.portrait .infocard > div:last-child { text-align: left; }
+  /* narrow pages: smaller controls so the whole row fits */
+  html.narrow .spacer { width: 0; }
+  html.narrow #controls .bar { gap: 8px; padding: 14px 12px; }
+  html.narrow .cbtn { width: 64px; height: 64px; }
+  html.narrow .cbtn.big { width: 76px; height: 76px; }
+  html.narrow .cwrap { min-width: 68px; font-size: 14px; }
   .infocard { background: var(--bg); border-radius: 28px; padding: 30px 38px; display: flex; gap: 34px; align-items: center; max-width: 92%; color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
-  .infocard h2 { margin: 0 0 8px; font-size: clamp(24px, 3.6vw, 40px); }
-  .infocard p { color: var(--muted); margin: 6px 0; font-size: clamp(15px, 2vw, 20px); }
+  .infocard h2 { margin: 0 0 8px; font-size: clamp(24px, calc(3.6 * var(--vw)), 40px); }
+  .infocard p { color: var(--muted); margin: 6px 0; font-size: clamp(15px, calc(2 * var(--vw)), 20px); }
 </style>
 </head>
 <body class="t-fade">
@@ -137,12 +152,14 @@
 
 <div class="screen" id="sleep"></div>
 
-<script src="/static/common.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const stage = $("stage");
 let totalPhotos = 0, S = {}, photos = [], order = [], pos = -1, timer = null, paused = false;
 let ver = { s: -1, p: -1 }, cur = null, net = {}, sleeping = false, busy = false, kbFlip = false;
+/* false until the photo list has loaded once, so the "Add your first photos" and WiFi
+   screens don't flash up for a moment at start-up or when coming back from Settings */
+let photosLoaded = false;
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
@@ -211,6 +228,7 @@ async function loadPhotos(showNew) {
   const before = new Set(photos.map(p => p.id));
   totalPhotos = r.photos.length;
   photos = r.photos.filter(p => !p.hidden);
+  photosLoaded = true;
   const curId = order[pos];
   buildOrder(photos.some(p => p.id === curId) ? curId : null);
   const fresh = photos.filter(p => !before.has(p.id));
@@ -223,10 +241,11 @@ async function loadPhotos(showNew) {
 
 function updateScreens() {
   const hs = net.mode === "hotspot";
+  $("sleep").classList.toggle("show", sleeping);
+  if (!photosLoaded) return;   // stay black until we know whether there are photos
   const empty = photos.length === 0;
   $("setup").classList.toggle("show", hs && empty);
   $("empty").classList.toggle("show", !hs && empty);
-  $("sleep").classList.toggle("show", sleeping);
   const banner = $("banner");
   if (hs && !empty) { banner.textContent = `No WiFi. Join “${net.hotspot_ssid}” on your phone to set it up`; banner.classList.add("show"); }
   else if (net.mode === "connecting") { banner.textContent = "Connecting to WiFi…"; banner.classList.add("show"); }
@@ -293,13 +312,14 @@ PF.watch(async now => {
 });
 
 /* ---------- touch handling ---------- */
-let hideT, down = null;
+let hideT, hintT, down = null;
 function showHint() {
   let seen = false; try { seen = sessionStorage.getItem("pf_hint"); sessionStorage.setItem("pf_hint", "1"); } catch (e) {}
   if (seen) return;
-  setTimeout(() => { $("hint").classList.add("show"); setTimeout(() => $("hint").classList.remove("show"), 8000); }, 2500);
+  hintT = setTimeout(() => { $("hint").classList.add("show"); hintT = setTimeout(() => $("hint").classList.remove("show"), 8000); }, 2500);
 }
 function showControls() {
+  clearTimeout(hintT);
   $("hint").classList.remove("show");
   $("controls").classList.add("show"); document.body.classList.add("ctl");
   clearTimeout(hideT); hideT = setTimeout(hideControls, 10000);

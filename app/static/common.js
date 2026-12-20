@@ -22,14 +22,31 @@ const PF = (() => {
     return r.json();
   }
 
-  /* Rotation is only applied on the Pi's own screen (the kiosk browser). */
+  /* Rotation is only applied on the Pi's own screen (the kiosk browser). The last
+     rotation is remembered so a page comes up already turned, instead of drawing
+     sideways first and flipping once the settings arrive. */
   function applyRotation(deg) {
-    if (!isKiosk) return;
-    const h = document.documentElement;
-    h.classList.remove("rot90", "rot180", "rot270");
-    if (deg) h.classList.add("rot" + deg);
-    PF.rotation = deg || 0;
+    deg = +deg || 0;
+    PF.rotation = isKiosk ? deg : 0;
+    if (isKiosk) {
+      const h = document.documentElement;
+      h.classList.remove("rot90", "rot180", "rot270");
+      if (deg) h.classList.add("rot" + deg);
+      try { localStorage.setItem("pf_rot", deg); } catch (e) {}
+    }
+    updateNarrow();
   }
+
+  /* "narrow" = the page is laid out on a narrow screen, counting rotation
+     (a landscape screen turned 90 degrees is a tall, narrow page). */
+  function updateNarrow() {
+    const sideways = PF.rotation === 90 || PF.rotation === 270;
+    const w = sideways ? window.innerHeight : window.innerWidth;
+    const h = document.documentElement;
+    h.classList.toggle("narrow", w <= 860);
+    h.classList.toggle("portrait", sideways ? window.innerWidth > window.innerHeight : window.innerHeight > window.innerWidth);
+  }
+  window.addEventListener("resize", updateNarrow);
 
   /* Convert a screen-space swipe delta into page-space when rotated. */
   function rotateDelta(dx, dy) {
@@ -112,8 +129,21 @@ const PF = (() => {
       const t = e.target;
       if (t.matches && t.matches("input[type=text],input[type=password],input:not([type]),input[type=search]")) showKb(t);
     });
-    document.addEventListener("pointerdown", e => {
-      if (kb && kb.classList.contains("show") && !kb.contains(e.target) && !(e.target.matches && e.target.matches("input"))) hideKb();
+    /* Close the keyboard only after a tap has finished (on click, not on
+       pointerdown). Closing it on pointerdown moved the page under the finger,
+       so the button that was tapped never got the click. Taps on buttons in the
+       same dialog as the text box keep the keyboard up; if the tap closed the
+       dialog, the keyboard goes with it. */
+    document.addEventListener("click", e => {
+      if (!kb || !kb.classList.contains("show")) return;
+      const t = e.target;
+      if (kb.contains(t) || (t.closest && t.closest("input, label, select, textarea"))) return;
+      setTimeout(() => {
+        if (!kbTarget) return;
+        const gone = !kbTarget.isConnected || !kbTarget.offsetParent;
+        const box = t.closest && t.closest(".dialog");
+        if (gone || !(box && box.contains(kbTarget))) hideKb();
+      }, 0);
     });
   }
 
@@ -145,4 +175,11 @@ const PF = (() => {
   }
 
   return { isKiosk, api, watch, pin, setPin, applyRotation, rotateDelta, enableKeyboard, hideKb, qr, wifiQr, rotation: 0 };
+})();
+
+/* Turn the page right away with the last known rotation (kiosk only). */
+(() => {
+  let deg = 0;
+  if (PF.isKiosk) { try { deg = +localStorage.getItem("pf_rot") || 0; } catch (e) {} }
+  PF.applyRotation(deg);
 })();

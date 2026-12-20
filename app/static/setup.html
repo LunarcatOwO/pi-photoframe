@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Set up your photo frame</title>
 <link rel="stylesheet" href="/static/common.css">
+<script src="/static/common.js"></script>
 <style>
   .wrap { max-width: 520px; margin: 0 auto; padding: 28px 18px 60px; }
   h1 { font-size: 30px; margin: 4px 0 8px; line-height: 1.15; }
@@ -71,7 +72,6 @@
   </div>
 
 </div>
-<script src="/static/common.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

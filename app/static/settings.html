@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Photo frame settings</title>
 <link rel="stylesheet" href="/static/common.css">
+<script src="/static/common.js"></script>
 <style>
   body { display: flex; height: 100%; overflow: hidden; user-select: none; }
   nav { width: 230px; flex: none; background: var(--panel2); border-right: 2px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 4px; overflow-y: auto; }
@@ -35,7 +36,7 @@
   .switch span::after { content: ""; position: absolute; width: 32px; height: 32px; left: 4px; top: 4px; background: #fff; border-radius: 50%; transition: .2s; }
   .switch input:checked + span { background: var(--ok); }
   .switch input:checked + span::after { transform: translateX(30px); }
-  input[type=range] { width: 280px; max-width: 45vw; height: 40px; accent-color: var(--accent); }
+  input[type=range] { width: 280px; max-width: calc(45 * var(--vw)); height: 40px; accent-color: var(--accent); }
   input[type=text], input[type=password], input[type=time], input:not([type]) { background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 12px 14px; font-size: 18px; min-height: 52px; width: 260px; max-width: 100%; user-select: text; }
   .timepick { display: flex; align-items: center; gap: 4px; }
   .timepick select { background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 0 12px; min-height: 52px; font-size: 20px; }
@@ -96,17 +97,16 @@
   .chip .dot { width: 9px; height: 9px; }
   .row .val { font-size: 18px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
   body.kiosk .remote-only, body:not(.kiosk) .kiosk-only { display: none !important; }
-  @media (max-width: 760px) {
-    body { flex-direction: column; }
-    nav { width: 100%; flex-direction: row; overflow-x: auto; padding: 8px; border-right: none; border-bottom: 1px solid var(--line); }
-    nav button.tab { width: auto; flex: none; padding: 10px 14px; font-size: 15px; }
-    nav button.tab svg { display: none; }
-    nav .back { margin: 0 6px 0 0; min-height: 44px; padding: 0 14px; flex: none; }
-    .page-scroll { padding: 16px 14px 60px; }
-    .row { flex-wrap: wrap; }
-    .tiles { grid-template-columns: 1fr; }
-    input[type=range] { width: 100%; max-width: none; }
-  }
+  /* narrow pages: phones, and the frame's screen turned sideways (class set in common.js) */
+  html.narrow body { flex-direction: column; }
+  html.narrow nav { width: 100%; flex-direction: row; overflow-x: auto; padding: 8px; border-right: none; border-bottom: 1px solid var(--line); }
+  html.narrow nav button.tab { width: auto; flex: none; padding: 10px 14px; font-size: 15px; }
+  html.narrow nav button.tab svg { display: none; }
+  html.narrow nav .back { margin: 0 6px 0 0; min-height: 44px; padding: 0 14px; flex: none; }
+  html.narrow .page-scroll { padding: 16px 14px 60px; }
+  html.narrow .row { flex-wrap: wrap; }
+  html.narrow .tiles { grid-template-columns: 1fr; }
+  html.narrow input[type=range] { width: 100%; max-width: none; }
 </style>
 </head>
 <body>
@@ -249,7 +249,6 @@
 </div></div>
 <div class="toast" id="toast"></div>
 
-<script src="/static/common.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const qsa = (s, r = document) => [...r.querySelectorAll(s)];
