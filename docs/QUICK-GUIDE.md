@@ -18,12 +18,17 @@ If the frame shows **Connect to WiFi**:
 Your phone needs to be on the same WiFi as the frame.
 The first time, the page shows how to save it to your home screen so you can find it again.
 
+## Adding a caption
+On the page where you add photos, tap a photo and type a few words. They show with the photo on the frame.
+
 ## Using the frame
 - **Swipe** left or right to change photos.
 - **Tap** the screen for buttons: Add photos, Back, Pause, Next and Settings.
 
 ## Hiding or deleting a photo
 Tap the frame, then **Settings** → **Photos**. Tap a photo and choose **Hide from slideshow** or **Delete**.
+
+Deleted something by mistake? It stays in **Recently deleted**, at the bottom of the same page, for 30 days.
 
 ## Something's not right?
 - **The screen is black:** it may be in night mode. Tap the screen.

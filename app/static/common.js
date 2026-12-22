@@ -134,8 +134,12 @@ const PF = (() => {
        so the button that was tapped never got the click. Taps on buttons in the
        same dialog as the text box keep the keyboard up; if the tap closed the
        dialog, the keyboard goes with it. */
+    /* Opening the keyboard can move the text box out from under the finger, so the tap
+       that opened it ends somewhere else. That tap mustn't close it again. */
+    let onInput = false;
+    document.addEventListener("pointerdown", e => { onInput = !!(e.target.closest && e.target.closest("input")); }, true);
     document.addEventListener("click", e => {
-      if (!kb || !kb.classList.contains("show")) return;
+      if (!kb || !kb.classList.contains("show") || onInput) return;
       const t = e.target;
       if (kb.contains(t) || (t.closest && t.closest("input, label, select, textarea"))) return;
       setTimeout(() => {

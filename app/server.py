@@ -17,9 +17,10 @@ import socket
 import subprocess
 import threading
 import time
-from datetime import datetime
+import zipfile
+from datetime import date, datetime
 
-from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory
+from flask import Flask, Response, abort, jsonify, redirect, request, send_file, send_from_directory
 from PIL import Image, ImageOps
 
 try:  # optional HEIC support if pillow-heif happens to be installed
@@ -42,6 +43,12 @@ DISP_DIR = os.path.join(DATA_DIR, "display")
 THUMB_DIR = os.path.join(DATA_DIR, "thumbs")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 HIDDEN_FILE = os.path.join(DATA_DIR, "hidden.json")  # photos left out of the slideshow
+META_FILE = os.path.join(DATA_DIR, "meta.json")      # size, date taken and caption of each photo
+TRASH_DIR = os.path.join(DATA_DIR, "trash")          # recently deleted photos, same layout as DATA_DIR
+TRASH_FILE = os.path.join(DATA_DIR, "trash.json")    # {photo id: when it was deleted}
+TRASH_DAYS = 30
+CAPTION_MAX = 120
+MIN_FREE = int(os.environ.get("PHOTOFRAME_MIN_FREE", 500_000_000))  # bytes kept free so the Pi keeps working
 PORT = int(os.environ.get("PHOTOFRAME_PORT", "80"))
 HOTSPOT_CON = "PhotoFrame-Hotspot"
 HOTSPOT_IP = "10.42.0.1"  # NetworkManager "shared" default
@@ -49,8 +56,10 @@ DISPLAY_MAX = 2560
 THUMB_MAX = 400
 ALLOWED_EXT = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif"}
 
-for d in (ORIG_DIR, DISP_DIR, THUMB_DIR):
+PHOTO_DIRS = (ORIG_DIR, DISP_DIR, THUMB_DIR)
+for d in PHOTO_DIRS:
     os.makedirs(d, exist_ok=True)
+    os.makedirs(os.path.join(TRASH_DIR, os.path.basename(d)), exist_ok=True)
 
 DEFAULTS = {
     "device_name": "Our Photo Frame",
@@ -58,10 +67,14 @@ DEFAULTS = {
     "interval": 15,             # seconds per photo
     "transition": "fade",       # fade | slide | zoom | kenburns | none
     "transition_ms": 1200,
-    "order": "shuffle",         # shuffle | newest | oldest
+    "order": "shuffle",         # shuffle | newest | oldest | taken
     "fit": "contain",           # contain | cover
     "blur_bg": True,            # blurred fill behind letterboxed photos
     "show_clock": False,
+    "pair_photos": True,        # two tall photos side by side on a wide screen (and the reverse)
+    "show_captions": True,
+    "show_date": False,         # month and year each photo was taken
+    "on_this_day": True,        # bring up photos taken on today's date in earlier years
     "brightness": 100,          # percent, needs a backlight-capable display
     "sleep_enabled": False,
     "sleep_start": "22:30",
@@ -86,6 +99,7 @@ state = {
     "connect_result": None,      # {ssid, ok, message, time}
     "wake_until": 0.0,
     "sleeping": False,
+    "sleep_now": False,          # screen turned off by hand, until a tap or the end of the night
     "scan_cache": [],
 }
 
@@ -161,19 +175,42 @@ def require_pin():
 
 
 # --------------------------------------------------------------------------- photos
-def load_hidden():
+class StorageFull(Exception):
+    pass
+
+
+def valid_id(pid):
+    return re.fullmatch(r"[0-9a-f]{16}", str(pid)) is not None
+
+
+def load_json(path, default):
     try:
-        with open(HIDDEN_FILE) as f:
-            return set(json.load(f))
+        with open(path) as f:
+            d = json.load(f)
+        return d if isinstance(d, type(default)) else default
     except Exception:
-        return set()
+        return default
+
+
+def save_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+        f.flush()
+        os.fsync(f.fileno())  # frames get unplugged: don't leave an empty file behind
+    os.replace(tmp, path)
+
+
+def load_hidden():
+    return set(load_json(HIDDEN_FILE, []))
 
 
 def save_hidden(h):
-    tmp = HIDDEN_FILE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(sorted(h), f)
-    os.replace(tmp, HIDDEN_FILE)
+    save_json(HIDDEN_FILE, sorted(h))
+
+
+meta = load_json(META_FILE, {})    # guarded by lock
+trash = load_json(TRASH_FILE, {})  # guarded by lock
 
 
 def list_photos():
@@ -187,7 +224,79 @@ def list_photos():
             except OSError:
                 pass
     items.sort()
-    return [{"id": pid, "added": int(t), "hidden": pid in hidden} for t, pid in items]
+    res = []
+    with lock:
+        for t, pid in items:
+            m = meta.get(pid, {})
+            res.append({"id": pid, "added": int(t), "hidden": pid in hidden, "w": m.get("w"), "h": m.get("h"),
+                        "taken": m.get("taken"), "caption": m.get("caption", "")})
+    return res
+
+
+def date_taken(img):
+    """The day the camera says the photo was taken, as "YYYY-MM-DD", or None."""
+    try:
+        exif = img.getexif().get_ifd(0x8769)
+    except Exception:
+        return None
+    for tag in (36867, 36868):  # DateTimeOriginal, DateTimeDigitized
+        try:
+            d = datetime.strptime(str(exif.get(tag, "")).strip()[:10], "%Y:%m:%d").date()
+        except ValueError:
+            continue
+        if date(1900, 1, 1) <= d <= date(date.today().year + 1, 12, 31):
+            return d.isoformat()
+    return None
+
+
+def original_name(pid, folder=ORIG_DIR):
+    return next((n for n in os.listdir(folder) if n.startswith(pid + ".")), None)
+
+
+def read_missing_meta():
+    """Fill in size and date taken for photos added before those were kept."""
+    originals = {n.split(".")[0]: n for n in os.listdir(ORIG_DIR)}
+    found = {}
+    for name in os.listdir(DISP_DIR):
+        pid = name[:-4]
+        if not name.endswith(".jpg") or "w" in meta.get(pid, {}):
+            continue
+        try:
+            with Image.open(os.path.join(DISP_DIR, name)) as img:
+                info = {"w": img.width, "h": img.height}
+        except Exception:
+            continue
+        if pid in originals:
+            try:
+                with Image.open(os.path.join(ORIG_DIR, originals[pid])) as img:
+                    info["taken"] = date_taken(img)
+            except Exception:
+                pass
+        found[pid] = info
+    if found:
+        with lock:
+            for pid, info in found.items():
+                meta[pid] = {**meta.get(pid, {}), **info}
+            save_json(META_FILE, meta)
+        bump("photos_version")
+
+
+def free_up_space(needed):
+    """Make room for `needed` more bytes, clearing out recently deleted photos
+    (oldest first) if that's what it takes."""
+    def short():
+        return shutil.disk_usage(DATA_DIR).free < MIN_FREE + needed
+    with lock:
+        for pid in sorted(trash, key=trash.get):
+            if not short():
+                break
+            purge_photo(pid)
+    if short():
+        raise StorageFull("The frame's storage is full. Delete some photos first.")
+
+
+# One photo is unpacked at a time: a 48 megapixel photo takes a few hundred MB of memory.
+decode_lock = threading.Lock()
 
 
 def process_upload(fs):
@@ -199,41 +308,116 @@ def process_upload(fs):
         ext = "jpg"
     pid = hashlib.sha1(raw).hexdigest()[:16]
     disp = os.path.join(DISP_DIR, pid + ".jpg")
-    if os.path.exists(disp):
-        return pid, True
-    img = Image.open(io.BytesIO(raw))
-    img = ImageOps.exif_transpose(img)
-    if img.mode not in ("RGB", "L"):
-        bg = Image.new("RGB", img.size, (0, 0, 0))
-        img = img.convert("RGBA")
-        bg.paste(img, mask=img.split()[-1])
-        img = bg
-    img = img.convert("RGB")
-    full = img.copy()
-    full.thumbnail((DISPLAY_MAX, DISPLAY_MAX), Image.LANCZOS)
-    full.save(disp + ".tmp", "JPEG", quality=88, optimize=True)
-    thumb = img.copy()
-    thumb.thumbnail((THUMB_MAX, THUMB_MAX), Image.LANCZOS)
-    thumb.save(os.path.join(THUMB_DIR, pid + ".jpg"), "JPEG", quality=80)
-    with open(os.path.join(ORIG_DIR, f"{pid}.{ext}"), "wb") as f:
-        f.write(raw)
-    os.replace(disp + ".tmp", disp)
+    with decode_lock:
+        if os.path.exists(disp):
+            return pid, True
+        if restore_photo(pid):  # it was deleted recently: bring it back, caption and all
+            with lock:
+                save_hidden(load_hidden() - {pid})
+            return pid, False
+        free_up_space(len(raw) * 2)
+        img = Image.open(io.BytesIO(raw))
+        taken = date_taken(img)
+        img.draft("RGB", (DISPLAY_MAX, DISPLAY_MAX))  # JPEGs only: unpack huge ones at a smaller size
+        if img.mode in ("RGB", "L"):
+            img.thumbnail((DISPLAY_MAX, DISPLAY_MAX), Image.LANCZOS)  # shrink before anything makes a copy
+            img = ImageOps.exif_transpose(img).convert("RGB")
+        else:
+            img = ImageOps.exif_transpose(img)
+            if img.mode != "CMYK":
+                img = img.convert("RGBA")
+                bg = Image.new("RGB", img.size, (0, 0, 0))
+                bg.paste(img, mask=img.split()[-1])
+                img = bg
+            img = img.convert("RGB")
+            img.thumbnail((DISPLAY_MAX, DISPLAY_MAX), Image.LANCZOS)
+        img.save(disp + ".tmp", "JPEG", quality=88, optimize=True)
+        info = {"w": img.width, "h": img.height, "taken": taken}
+        img.thumbnail((THUMB_MAX, THUMB_MAX), Image.LANCZOS)
+        img.save(os.path.join(THUMB_DIR, pid + ".jpg"), "JPEG", quality=80)
+        with open(os.path.join(ORIG_DIR, f"{pid}.{ext}"), "wb") as f:
+            f.write(raw)
+        with lock:
+            meta[pid] = info
+            save_json(META_FILE, meta)
+            os.replace(disp + ".tmp", disp)
     return pid, False
 
 
-def delete_photo(pid):
-    if not re.fullmatch(r"[0-9a-f]{16}", pid):
-        return False
+def move_photo(pid, src_root, dst_root):
+    """Move a photo's files between DATA_DIR and TRASH_DIR. True if it was there."""
     found = False
-    for d in (DISP_DIR, THUMB_DIR):
-        p = os.path.join(d, pid + ".jpg")
-        if os.path.exists(p):
-            os.remove(p)
-            found = True
-    for name in os.listdir(ORIG_DIR):
-        if name.startswith(pid + "."):
-            os.remove(os.path.join(ORIG_DIR, name))
+    for d in PHOTO_DIRS:
+        sub = os.path.basename(d)
+        src, dst = os.path.join(src_root, sub), os.path.join(dst_root, sub)
+        name = original_name(pid, src) if d == ORIG_DIR else pid + ".jpg"
+        if name and os.path.exists(os.path.join(src, name)):
+            os.replace(os.path.join(src, name), os.path.join(dst, name))
+            found = found or d == DISP_DIR
     return found
+
+
+def delete_photo(pid):
+    """Move a photo to Recently deleted."""
+    if not valid_id(pid):
+        return False
+    with lock:
+        if not os.path.exists(os.path.join(DISP_DIR, pid + ".jpg")):
+            return False
+        # noted first, so a photo can't end up in the trash folder without being listed
+        trash[pid] = int(time.time())
+        save_json(TRASH_FILE, trash)
+        return move_photo(pid, DATA_DIR, TRASH_DIR)
+
+
+def restore_photo(pid):
+    with lock:
+        if pid not in trash or not move_photo(pid, TRASH_DIR, DATA_DIR):
+            return False
+        del trash[pid]
+        save_json(TRASH_FILE, trash)
+        return True
+
+
+def purge_photo(pid):
+    """Remove a recently deleted photo for good."""
+    with lock:
+        if pid not in trash:
+            return False
+        for d in PHOTO_DIRS:
+            folder = os.path.join(TRASH_DIR, os.path.basename(d))
+            name = original_name(pid, folder)
+            if name:
+                os.remove(os.path.join(folder, name))
+        del trash[pid]
+        save_json(TRASH_FILE, trash)
+        if not os.path.exists(os.path.join(DISP_DIR, pid + ".jpg")):
+            if meta.pop(pid, None) is not None:
+                save_json(META_FILE, meta)
+            h = load_hidden()
+            if pid in h:
+                save_hidden(h - {pid})
+        return True
+
+
+def photo_care_loop():
+    """Background upkeep: photo details for older photos, and emptying Recently deleted."""
+    try:
+        read_missing_meta()
+    except Exception as e:
+        print("photo details error:", e, flush=True)
+    while True:
+        try:
+            cutoff = time.time() - TRASH_DAYS * 86400
+            with lock:
+                old = [pid for pid, t in trash.items() if t < cutoff]
+                for pid in old:
+                    purge_photo(pid)
+            if old:
+                bump("photos_version")
+        except Exception as e:
+            print("trash error:", e, flush=True)
+        time.sleep(3600)
 
 
 def bump(key):
@@ -562,9 +746,14 @@ def in_sleep_window(now=None):
 
 def screen_loop():
     last = None
+    was_night = False
     while True:
         try:
-            sleeping = in_sleep_window() and time.time() > state["wake_until"]
+            night = in_sleep_window()
+            if was_night and not night:
+                state["sleep_now"] = False  # turned off by hand in the evening: still come on in the morning
+            was_night = night
+            sleeping = state["sleep_now"] or (night and time.time() > state["wake_until"])
             state["sleeping"] = sleeping
             if sleeping != last:
                 apply_backlight(not sleeping)
@@ -619,7 +808,7 @@ def static_files(name):
 
 @app.route("/photo/<pid>.jpg")
 def photo_file(pid):
-    if not re.fullmatch(r"[0-9a-f]{16}", pid):
+    if not valid_id(pid):
         abort(404)
     resp = send_from_directory(DISP_DIR, pid + ".jpg")
     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -628,9 +817,10 @@ def photo_file(pid):
 
 @app.route("/thumb/<pid>.jpg")
 def thumb_file(pid):
-    if not re.fullmatch(r"[0-9a-f]{16}", pid):
+    if not valid_id(pid):
         abort(404)
-    resp = send_from_directory(THUMB_DIR, pid + ".jpg")
+    folder = THUMB_DIR if pid not in trash else os.path.join(TRASH_DIR, "thumbs")
+    resp = send_from_directory(folder, pid + ".jpg")
     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return resp
 
@@ -680,7 +870,7 @@ def api_photos():
 def api_upload():
     require_pin()
     files = request.files.getlist("files") or request.files.getlist("file")
-    added, dupes, errors = [], 0, []
+    added, dupes, errors, full = [], 0, [], ""
     for fs in files:
         try:
             pid, dupe = process_upload(fs)
@@ -688,11 +878,14 @@ def api_upload():
                 dupes += 1
             else:
                 added.append(pid)
+        except StorageFull as e:
+            errors.append(f"{fs.filename}: {e}")
+            full = str(e)
         except Exception as e:
             errors.append(f"{fs.filename}: {e}")
     if added:
         bump("photos_version")
-    return jsonify({"added": added, "duplicates": dupes, "errors": errors})
+    return jsonify({"added": added, "duplicates": dupes, "errors": errors, "full": full})
 
 
 @app.route("/api/photos/delete", methods=["POST"])
@@ -700,13 +893,110 @@ def api_delete():
     require_pin()
     ids = (request.get_json(silent=True) or {}).get("ids", [])
     n = sum(1 for pid in ids if delete_photo(str(pid)))
-    with lock:
-        h = load_hidden()
-        if h & set(map(str, ids)):
-            save_hidden(h - set(map(str, ids)))
     if n:
         bump("photos_version")
     return jsonify({"deleted": n})
+
+
+@app.route("/api/photos/caption", methods=["POST"])
+def api_caption():
+    require_pin()
+    data = request.get_json(silent=True) or {}
+    pid = str(data.get("id"))
+    if not valid_id(pid) or not os.path.exists(os.path.join(DISP_DIR, pid + ".jpg")):
+        abort(404)
+    caption = " ".join(str(data.get("caption") or "").split())[:CAPTION_MAX]
+    with lock:
+        meta[pid] = {**meta.get(pid, {}), "caption": caption}
+        save_json(META_FILE, meta)
+    bump("photos_version")
+    return jsonify({"ok": True, "caption": caption})
+
+
+@app.route("/api/trash")
+def api_trash():
+    with lock:
+        items = sorted(trash.items(), key=lambda i: -i[1])
+    now = time.time()
+    return jsonify({"days": TRASH_DAYS, "photos": [
+        {"id": pid, "days_left": min(max(int(TRASH_DAYS - (now - t) / 86400) + 1, 1), TRASH_DAYS)} for pid, t in items]})
+
+
+@app.route("/api/trash/<action>", methods=["POST"])
+def api_trash_change(action):
+    """Restore recently deleted photos, or delete them for good. Takes {ids}."""
+    require_pin()
+    if action not in ("restore", "purge"):
+        abort(404)
+    ids = [str(i) for i in (request.get_json(silent=True) or {}).get("ids", [])]
+    change = restore_photo if action == "restore" else purge_photo
+    n = sum(1 for pid in ids if change(pid))
+    if n:
+        bump("photos_version")
+    return jsonify({"ok": True, "count": n})
+
+
+class ZipBuffer(io.RawIOBase):
+    """Collects what zipfile writes so it can be sent on as it's made: the whole
+    download never has to fit in memory or on the SD card."""
+    def __init__(self):
+        self.parts = []
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.parts.append(bytes(b))
+        return len(b)
+
+    def take(self):
+        out, self.parts = b"".join(self.parts), []
+        return out
+
+
+def zip_originals(photos):
+    buf = ZipBuffer()
+    used = set()
+    originals = {n.split(".")[0]: n for n in os.listdir(ORIG_DIR)}
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+        for p in photos:
+            name = originals.get(p["id"])
+            if not name:
+                continue
+            day = p["taken"] or datetime.fromtimestamp(p["added"]).strftime("%Y-%m-%d")
+            words = re.sub(r"[^\w -]", "", p["caption"]).strip()[:60]
+            base = f"{day} {words}".strip()
+            ext = name.rsplit(".", 1)[-1]
+            arc, n = f"{base}.{ext}", 2
+            while arc in used:
+                arc, n = f"{base} ({n}).{ext}", n + 1
+            used.add(arc)
+            try:
+                src = open(os.path.join(ORIG_DIR, name), "rb")
+            except OSError:
+                continue  # deleted while downloading
+            with src, z.open(zipfile.ZipInfo(arc, time.localtime(max(p["added"], 315619200))[:6]), "w",
+                             force_zip64=True) as dst:
+                while chunk := src.read(1 << 18):
+                    dst.write(chunk)
+                    yield buf.take()
+            yield buf.take()
+    yield buf.take()
+
+
+@app.route("/api/pin", methods=["POST"])
+def api_pin():
+    """Lets a page check its PIN before opening a plain link, like the download."""
+    require_pin()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/photos/download")
+def api_download():
+    """Every photo as it was uploaded, in one zip file."""
+    require_pin()
+    return Response(zip_originals(list_photos()), mimetype="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="photo-frame-{date.today().isoformat()}.zip"'})
 
 
 @app.route("/api/photos/visibility", methods=["POST"])
@@ -714,7 +1004,7 @@ def api_visibility():
     """Show or hide photos in the slideshow without deleting them."""
     require_pin()
     data = request.get_json(silent=True) or {}
-    ids = {str(i) for i in data.get("ids", []) if re.fullmatch(r"[0-9a-f]{16}", str(i))}
+    ids = {str(i) for i in data.get("ids", []) if valid_id(i)}
     with lock:
         h = load_hidden()
         h = (h | ids) if data.get("hidden") else (h - ids)
@@ -765,6 +1055,7 @@ def api_settings():
 @app.route("/api/wake", methods=["POST"])
 def api_wake():
     state["wake_until"] = time.time() + 60 * int(settings["wake_minutes"])
+    state["sleep_now"] = False
     state["sleeping"] = False
     apply_backlight(True)
     return jsonify({"ok": True})
@@ -773,6 +1064,7 @@ def api_wake():
 @app.route("/api/sleep", methods=["POST"])
 def api_sleep_now():
     """Turn the screen off now (until the next tap)."""
+    state["sleep_now"] = True
     state["sleeping"] = True
     apply_backlight(False)
     return jsonify({"ok": True})
@@ -911,7 +1203,7 @@ def photos_bytes():
     if time.time() - _size_cache["t"] < 60:
         return _size_cache["bytes"]
     n = 0
-    for d in (ORIG_DIR, DISP_DIR, THUMB_DIR):
+    for d in PHOTO_DIRS + tuple(os.path.join(TRASH_DIR, os.path.basename(d)) for d in PHOTO_DIRS):
         try:
             with os.scandir(d) as it:
                 n += sum(e.stat().st_size for e in it if e.is_file())
@@ -1156,6 +1448,7 @@ def not_found(e):
 def main():
     threading.Thread(target=network_watchdog, daemon=True).start()
     threading.Thread(target=screen_loop, daemon=True).start()
+    threading.Thread(target=photo_care_loop, daemon=True).start()
     from werkzeug.serving import run_simple
     run_simple("0.0.0.0", PORT, app, threaded=True, use_reloader=False)
 

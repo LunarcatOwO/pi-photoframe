@@ -12,6 +12,11 @@
   *, *::before, *::after { cursor: none !important; }
   #stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
   .slide { position: absolute; inset: 0; will-change: opacity, transform; }
+  /* one photo fills the slide; a pair shares it, side by side or one above the other */
+  .slide { display: flex; }
+  html.portrait .slide { flex-direction: column; }
+  .half { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+  .slide.pair { gap: 6px; background: #000; }
   .slide img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .slide .bg { object-fit: cover; filter: blur(40px) brightness(.55) saturate(1.2); transform: scale(1.15); }
   .slide .fg { object-fit: contain; }
@@ -32,6 +37,14 @@
   .t-kenburns .slide .fg { transition: transform var(--kb) linear; transform: scale(1) translate(0,0); }
   .t-kenburns .slide.kb-a .fg { transform: scale(1.12) translate(-2%, -1.5%); }
   .t-kenburns .slide.kb-b .fg { transform: scale(1.12) translate(2%, 1.5%); }
+
+  .cap { position: absolute; left: calc(2.6 * var(--vw)); bottom: calc(3 * var(--vh)); max-width: calc(100% - 5.2 * var(--vw)); color: #fff;
+    text-shadow: 0 1px 3px #000c, 0 2px 14px #000c; line-height: 1.25; transition: opacity .3s; pointer-events: none; }
+  .cap b { display: block; font-size: clamp(22px, calc(2.6 * var(--vw)), 34px); font-weight: 700; overflow-wrap: anywhere; }
+  .cap span { font-size: clamp(18px, calc(1.8 * var(--vw)), 24px); font-weight: 600; opacity: .92; }
+  /* leave room for the clock in the bottom right corner */
+  body.clock .slide > .half:last-child .cap { max-width: calc(100% - 26 * var(--vw)); }
+  body.ctl .cap { opacity: 0; }
 
   /* overlays: warm paper screens */
   .screen { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: calc(5 * var(--vw));
@@ -64,7 +77,7 @@
   .cbtn.big { width: 92px; height: 92px; }
   .spacer { width: 30px; }
   .cwrap { display: flex; flex-direction: column; align-items: center; gap: 6px; color: #fff; font-size: 15px; font-weight: 800; text-shadow: 0 1px 6px #000c; min-width: 84px; }
-  #hint { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); background: #000a; color: #fff; padding: 12px 22px; border-radius: 999px;
+  #hint { position: absolute; left: 50%; bottom: calc(16 * var(--vh)); transform: translateX(-50%); background: #000a; color: #fff; padding: 12px 22px; border-radius: 999px;
     font-size: 18px; font-weight: 700; opacity: 0; transition: opacity .6s; pointer-events: none; backdrop-filter: blur(6px); }
   #hint.show { opacity: 1; }
 
@@ -156,19 +169,64 @@
 const $ = id => document.getElementById(id);
 const stage = $("stage");
 let totalPhotos = 0, S = {}, photos = [], order = [], pos = -1, timer = null, paused = false;
-let ver = { s: -1, p: -1 }, cur = null, net = {}, sleeping = false, busy = false, kbFlip = false;
+let ver = { s: -1, p: -1 }, cur = null, net = {}, sleeping = false, busy = false, waiting = null, kbFlip = false;
 /* false until the photo list has loaded once, so the "Add your first photos" and WiFi
    screens don't flash up for a moment at start-up or when coming back from Settings */
 let photosLoaded = false;
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
+/* "order" is a list of slides. A slide is a list of one photo id, or two when a pair
+   of tall photos shares a wide screen (or two wide ones a tall screen). */
+const byId = id => photos.find(p => p.id === id);
+const today = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+const isMemory = p => !!p.taken && p.taken.slice(5) === today().slice(5) && p.taken.slice(0, 4) < today().slice(0, 4);
+let orderDay = "", orderTall = null;
+const pageTall = () => document.documentElement.classList.contains("portrait");
+
+/* Pair up photos that would leave most of the screen empty on their own. When the
+   order matters, only neighbours are paired, so nothing jumps the queue. */
+function toSlides(list, neighboursOnly) {
+  if (!S.pair_photos) return list.map(p => [p.id]);
+  const tall = pageTall();
+  const pairs = p => p.w && p.h && (tall ? p.w > p.h * 1.15 : p.h > p.w * 1.15);
+  const out = [], used = new Set();
+  list.forEach((p, i) => {
+    if (used.has(p.id)) return;
+    let mate = null;
+    if (pairs(p)) {
+      const rest = neighboursOnly ? list.slice(i + 1, i + 2) : list.slice(i + 1);
+      mate = rest.find(q => pairs(q) && !used.has(q.id));
+    }
+    if (mate) used.add(mate.id);
+    out.push(mate ? [p.id, mate.id] : [p.id]);
+  });
+  return out;
+}
+
 function buildOrder(keepId) {
-  const ids = photos.map(p => p.id);
-  if (S.order === "newest") order = ids.slice().reverse();
-  else if (S.order === "oldest") order = ids.slice();
-  else order = shuffle(ids.slice());
-  pos = keepId ? order.indexOf(keepId) : -1;
+  orderDay = today(); orderTall = pageTall();
+  if (S.order === "newest") order = toSlides(photos.slice().reverse(), true);
+  else if (S.order === "oldest") order = toSlides(photos, true);
+  else if (S.order === "taken") {
+    const when = p => p.taken || new Date(p.added * 1000).toISOString().slice(0, 10);
+    order = toSlides(photos.slice().sort((a, b) => when(a).localeCompare(when(b)) || a.added - b.added), true);
+  } else {
+    // photos from this day in earlier years come first, then again every so often
+    const mem = S.on_this_day ? toSlides(shuffle(photos.filter(isMemory))) : [];
+    const rest = toSlides(shuffle(photos.filter(p => !(S.on_this_day && isMemory(p)))));
+    order = mem.slice();
+    rest.forEach((s, i) => { order.push(s); if (mem.length && i % 10 === 9 && i < rest.length - 1) order.push(mem[(i - 9) / 10 % mem.length]); });
+  }
+  pos = keepId ? order.findIndex(s => s.includes(keepId)) : -1;
+}
+/* start over when the day changes (new "on this day" photos) or the screen is turned */
+function refreshOrder() {
+  if (order.length && (orderDay !== today() || orderTall !== pageTall())) buildOrder((order[pos] || [])[0]);
+}
+function countText() {
+  if (!photos.length || pos < 0) return "";
+  return `${new Set(order.slice(0, pos + 1).flat()).size} / ${photos.length}`;
 }
 
 function applySettings() {
@@ -187,40 +245,68 @@ function applySettings() {
 
 function schedule() {
   clearTimeout(timer);
-  if (!paused && order.length > 1) timer = setTimeout(() => step(1), Math.max(3, S.interval) * 1000);
+  if (!paused && !sleeping && order.length > 1) timer = setTimeout(() => step(1), Math.max(3, S.interval) * 1000);
 }
 
 function step(dir) {
   if (!order.length) return;
   pos = (pos + dir + order.length) % order.length;
   if (dir > 0 && pos === 0 && S.order === "shuffle" && order.length > 2) {
-    const last = order[order.length - 1]; buildOrder(); if (order[0] === last) order.push(order.shift()); pos = 0;
+    const last = String(order[order.length - 1]); buildOrder(); if (String(order[0]) === last) order.push(order.shift()); pos = 0;
   }
   show(order[pos], dir);
 }
 
-function show(id, dir = 1) {
-  if (busy) { schedule(); return; }
+function captionFor(p) {
+  const el = document.createElement("div");
+  el.className = "cap";
+  if (!p) return el;
+  const lines = [];
+  if (S.show_captions && p.caption) lines.push(["b", p.caption]);
+  if (S.on_this_day && isMemory(p)) lines.push(["span", "On this day in " + p.taken.slice(0, 4)]);
+  else if (S.show_date && p.taken) {
+    const [y, m, d] = p.taken.split("-").map(Number);
+    lines.push(["span", new Date(y, m - 1, d).toLocaleDateString("en", { month: "long", year: "numeric" })]);
+  }
+  lines.forEach(([tag, text]) => { const l = document.createElement(tag); l.textContent = text; el.appendChild(l); });
+  return el;
+}
+function refreshCaptions() {
+  document.querySelectorAll(".half").forEach(h => h.querySelector(".cap").replaceWith(captionFor(byId(h.dataset.id))));
+}
+
+const loadImage = src => new Promise(done => { const i = new Image(); i.onload = i.onerror = done; i.src = src; });
+
+async function show(slide, dir = 1) {
+  if (busy) { waiting = [slide, dir]; return; }   // shown as soon as this change is done
   busy = true;
-  const src = "/photo/" + id + ".jpg";
-  const img = new Image();
-  img.onload = img.onerror = () => {
-    const el = document.createElement("div");
-    el.className = "slide enter " + (dir < 0 ? "back" : "fwd");
-    el.innerHTML = `<img class="bg" src="${src}"><img class="fg" src="${src}">`;
-    stage.appendChild(el);
-    const old = cur; cur = el;
-    void el.offsetWidth; // force layout so the transition runs
-    requestAnimationFrame(() => {
-      el.classList.remove("enter");
-      if (S.transition === "kenburns") { kbFlip = !kbFlip; el.classList.add(kbFlip ? "kb-a" : "kb-b"); }
-      if (old) { old.classList.add("leave", dir < 0 ? "back" : "fwd"); }
-    });
-    const t = S.transition === "none" ? 0 : (S.transition_ms || 1000);
-    setTimeout(() => { if (old) old.remove(); busy = false; }, t + 80);
-    schedule();
-  };
-  img.src = src;
+  clearTimeout(timer);
+  await Promise.all(slide.map(id => loadImage(`/photo/${id}.jpg`)));
+  const el = document.createElement("div");
+  el.className = "slide enter " + (dir < 0 ? "back" : "fwd") + (slide.length > 1 ? " pair" : "");
+  slide.forEach(id => {
+    const h = document.createElement("div"), src = `/photo/${id}.jpg`;
+    h.className = "half"; h.dataset.id = id;
+    h.innerHTML = `<img class="bg" src="${src}"><img class="fg" src="${src}">`;
+    h.appendChild(captionFor(byId(id)));
+    el.appendChild(h);
+  });
+  stage.appendChild(el);
+  const old = cur; cur = el;
+  void el.offsetWidth; // force layout so the transition runs
+  requestAnimationFrame(() => {
+    el.classList.remove("enter");
+    if (S.transition === "kenburns") { kbFlip = !kbFlip; el.classList.add(kbFlip ? "kb-a" : "kb-b"); }
+    if (old) { old.classList.add("leave", dir < 0 ? "back" : "fwd"); }
+  });
+  $("count").textContent = countText();
+  const t = S.transition === "none" ? 0 : (S.transition_ms || 1000);
+  setTimeout(() => {
+    if (old) old.remove();
+    busy = false;
+    if (waiting) { const [s, d] = waiting; waiting = null; if (s.every(byId)) show(s, d); }
+  }, t + 80);
+  schedule();
 }
 
 async function loadPhotos(showNew) {
@@ -229,12 +315,15 @@ async function loadPhotos(showNew) {
   totalPhotos = r.photos.length;
   photos = r.photos.filter(p => !p.hidden);
   photosLoaded = true;
-  const curId = order[pos];
-  buildOrder(photos.some(p => p.id === curId) ? curId : null);
+  const curId = (order[pos] || []).find(id => photos.some(p => p.id === id));
+  buildOrder(curId);
+  refreshCaptions();
   const fresh = photos.filter(p => !before.has(p.id));
+  const gone = cur && [...cur.querySelectorAll(".half")].some(h => !byId(h.dataset.id));
   if (!order.length) { stage.innerHTML = ""; cur = null; clearTimeout(timer); }
   else if (showNew && fresh.length) {           // show a newly uploaded photo right away
-    const id = fresh[fresh.length - 1].id; pos = order.indexOf(id); show(id, 1);
+    const id = fresh[fresh.length - 1].id; pos = order.findIndex(s => s.includes(id)); show(order[pos], 1);
+  } else if (gone && pos >= 0) { show(order[pos], 1);   // half of the pair on screen was removed
   } else if (!cur || pos < 0) { pos = -1; step(1); showHint(); }
   updateScreens();
 }
@@ -285,22 +374,29 @@ function celebrate() {
 }
 function resetInfo() { $("infoTitle").textContent = "Upload photos"; }
 
+/* the screen just came back on: start with a fresh set, today's memories first */
+function woke() {
+  if (!order.length || paused) return;
+  if (S.order === "shuffle") { buildOrder(); step(1); } else schedule();
+}
+
 async function poll() {
   try {
     const st = await (await fetch("/api/state")).json();
     net = st.network;
     if (net.mode === "connected" && (lastMode === "hotspot" || lastMode === "connecting")) celebrate();
     lastMode = net.mode;
-    sleeping = st.sleeping;
+    if (sleeping !== st.sleeping) { sleeping = st.sleeping; sleeping ? clearTimeout(timer) : woke(); }
     $("clock").textContent = $("ctime").textContent = st.time;
     if (st.settings_version !== ver.s) {
-      const reorder = ver.s !== -1 && st.settings.order !== S.order;
-      S = st.settings; ver.s = st.settings_version; applySettings();
-      if (reorder) buildOrder(order[pos]);
+      const reorder = ver.s !== -1 && ["order", "pair_photos", "on_this_day"].some(k => st.settings[k] !== S[k]);
+      S = st.settings; ver.s = st.settings_version; applySettings(); refreshCaptions();
+      if (reorder) buildOrder((order[pos] || [])[0]);
       schedule();
     }
     if (st.photos_version !== ver.p) { const first = ver.p === -1; ver.p = st.photos_version; await loadPhotos(!first); }
-    $("count").textContent = photos.length ? `${pos + 1} / ${photos.length}` : "";
+    refreshOrder();
+    $("count").textContent = countText();
     updateScreens();
   } catch (e) { /* server restarting: try again */ }
   setTimeout(poll, 3000);
@@ -308,7 +404,7 @@ async function poll() {
 
 /* React right away when photos change from a phone (the 3 s poll catches the rest) */
 PF.watch(async now => {
-  if (ver.p !== -1 && now.photos !== ver.p) { ver.p = now.photos; await loadPhotos(true); $("count").textContent = photos.length ? `${pos + 1} / ${photos.length}` : ""; updateScreens(); }
+  if (ver.p !== -1 && now.photos !== ver.p) { ver.p = now.photos; await loadPhotos(true); $("count").textContent = countText(); updateScreens(); }
 });
 
 /* ---------- touch handling ---------- */
@@ -336,7 +432,7 @@ document.addEventListener("pointerup", async e => {
   if (!down) return;
   const [dx, dy] = PF.rotateDelta(e.clientX - down.x, e.clientY - down.y);
   const target = e.target; down = null;
-  if (sleeping) { sleeping = false; updateScreens(); await fetch("/api/wake", { method: "POST" }); return; }
+  if (sleeping) { sleeping = false; updateScreens(); woke(); await fetch("/api/wake", { method: "POST" }); return; }
   if ($("info").classList.contains("show")) { $("info").classList.remove("show"); return; }
   if (target.closest(".cbtn, .btn, .cwrap")) return;
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { step(dx < 0 ? 1 : -1); if ($("controls").classList.contains("show")) showControls(); return; }

@@ -5,12 +5,15 @@ Turns a Raspberry Pi with a touchscreen into a photo frame that:
 - **Boots straight into a fullscreen slideshow.** Nothing to click, and it recovers by itself if the browser ever crashes.
 - **Takes uploads over WiFi.** Open the address shown on the frame (or scan its QR code) from any phone or computer on the same WiFi, then pick photos. New photos appear on the frame right away. Duplicates are skipped and phone photos are rotated the right way up.
 - **Has a full touch settings screen.** Tap the frame, then **Settings**:
-  - **Slideshow:** time per photo, transition (fade, slide, zoom, Ken Burns, none), speed, shuffle or newest/oldest first, fit or fill, blurred background, clock
-  - **Photos:** the upload QR code, plus choosing which photos appear in the slideshow (hide/show without deleting) and deleting
+  - **Slideshow:** time per photo, transition (fade, slide, zoom, Ken Burns, none), speed, shuffle, newest/oldest first or by date taken, fit or fill, blurred background, clock, captions, date taken
+  - **Photos:** the upload QR code, plus choosing which photos appear in the slideshow (hide/show without deleting), adding captions, and deleting. Deleted photos stay in **Recently deleted** for 30 days.
   - **Screen:** brightness, screen rotation, sleep now, night schedule (screen off/on times; a tap wakes it)
   - **WiFi:** scan, connect (with an on-screen keyboard), hidden networks, forget saved networks, start the setup hotspot
   - **Status:** a live check on the frame: CPU temperature, processor use, memory, storage (and how much the photos take), power supply (whether it's getting enough, plus the exact voltage on a Pi 5), network, address, photo count and uptime. Refreshes every few seconds.
   - **Frame:** frame name, optional welcome message, optional upload PIN, hotspot name/password, check for and install updates, exit frame mode, restart display, reboot, shut down
+- **Makes the most of the screen.** Two tall photos are shown side by side instead of one with empty space around it. With the frame turned upright, two wide photos are stacked instead.
+- **Brings back old photos.** With shuffle on, photos taken on today's date in earlier years come up first, marked "On this day in 2021".
+- **Backs up.** From a phone or computer, **Manage photos → Download all photos** saves every photo as it was uploaded in one zip file.
 - **Sets up WiFi on first boot.** If the frame can't reach any WiFi, it starts an open network called **PhotoFrame-Setup** (no password). Join it on a phone and a "sign in to network" page pops up by itself, just like hotel WiFi. Pick your home WiFi, type its password, and the frame connects. It then shows a QR code for adding photos. You can also set up WiFi straight on the touchscreen.
 - **Survives power cuts.** If the router comes back slower than the Pi, the frame keeps retrying your saved WiFi every 5 minutes while nobody is using the setup hotspot.
 
@@ -20,6 +23,7 @@ Settings work the same from a phone: open the upload page and tap **Manage photo
 |---|---|
 | ![Slideshow controls](docs/screenshots/08-tap-controls.png) | ![Upload from a phone](docs/screenshots/06-phone-upload.png) |
 | ![First boot WiFi setup](docs/screenshots/01-first-boot-join-setup-wifi.png) | ![Choose which photos show](docs/screenshots/10-settings-photos.png) |
+| ![Two tall photos side by side, with captions](docs/screenshots/19-side-by-side.png) | ![Adding a caption](docs/screenshots/20-photo-caption.png) |
 
 More in [docs/screenshots](docs/screenshots).
 
@@ -92,7 +96,7 @@ curl -fsSL https://raw.githubusercontent.com/LunarcatOwO/pi-photoframe/main/inst
 | What | Where |
 |---|---|
 | App | `/opt/photoframe` (the downloaded copy the updater uses is `/opt/photoframe/src`) |
-| Photos, thumbnails, settings | `/var/lib/photoframe` (originals are kept in `originals/`) |
+| Photos, thumbnails, settings | `/var/lib/photoframe` (originals are kept in `originals/`, recently deleted ones in `trash/`) |
 | Services | `photoframe.service` (web server, port 80), `photoframe-kiosk.service` (cage + Chromium on the screen), `photoframe-update.service` (runs an update from Settings; log in `/var/lib/photoframe/update.log`) |
 
 ## Troubleshooting
@@ -109,6 +113,7 @@ sudo systemctl restart photoframe-kiosk             # restart the display
 
 - **Black screen, or nothing at all:** check the kiosk log above. Make sure `/boot/firmware/config.txt` still has `dtoverlay=vc4-kms-v3d` (it does by default).
 - **WiFi list is empty while the setup hotspot is on:** the Pi's WiFi chip can't scan well while it is running a hotspot. Use **Other / hidden network** and type the name, or tap **Try saved WiFi**.
+- **"The frame's storage is full":** the frame keeps some space free so the Pi keeps working. Delete photos you don't need, then upload again. Recently deleted photos are cleared by themselves when space runs out.
 - **Need a terminal on the Pi:** SSH in, or press Ctrl+Alt+F2 on a keyboard plugged into the Pi.
 
 ## Updating

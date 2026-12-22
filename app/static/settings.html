@@ -49,6 +49,9 @@
   .thumb.off img { opacity: .35; filter: grayscale(1); }
   .thumb .badge { position: absolute; left: 12px; bottom: 22px; background: var(--text); color: #fff; font-size: 13px; font-weight: 800; padding: 3px 10px; border-radius: 999px; display: none; }
   .thumb.off .badge { display: block; }
+  .thumb .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 10px 8px; background: linear-gradient(transparent, #000b); color: #fff;
+    font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb.off .cap { display: none; }
   .thumb .chk { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 50%; border: 3px solid #fff; background: #0004; display: none; }
   .selecting .thumb .chk { display: block; }
   .thumb.sel .chk { background: var(--accent); }
@@ -79,7 +82,10 @@
   .dialog h2 { margin: 0 0 8px; }
   .dialog .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; flex-wrap: wrap; }
   .dialog input { width: 100%; margin-top: 10px; }
-  body.osk-open .modal { align-items: flex-start; padding-top: 20px; }
+  .dialog { max-height: 100%; overflow-y: auto; }
+  body.osk-open .modal { align-items: flex-start; padding-top: 20px; padding-bottom: 310px; }
+  .bigthumb { display: block; max-width: 100%; max-height: calc(42 * var(--vh)); margin: 10px auto 0; border-radius: 12px; }
+  body.osk-open .bigthumb { max-height: calc(16 * var(--vh)); }
 
   /* status */
   .live { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--muted); margin: -8px 0 18px; }
@@ -134,11 +140,19 @@
       <div class="seg" data-key="transition_ms" data-num="1">
         <button data-v="600">Fast</button><button data-v="1200">Normal</button><button data-v="2500">Slow</button></div></div>
     <div class="row"><div class="label">Order</div>
-      <div class="seg" data-key="order"><button data-v="shuffle">Shuffle</button><button data-v="newest">Newest first</button><button data-v="oldest">Oldest first</button></div></div>
+      <div class="seg" data-key="order"><button data-v="shuffle">Shuffle</button><button data-v="newest">Newest first</button><button data-v="oldest">Oldest first</button><button data-v="taken">Date taken</button></div></div>
+    <div class="row"><div><div class="label">On this day</div><div class="hint">With Shuffle, photos taken on today's date in earlier years come up first</div></div>
+      <label class="switch"><input type="checkbox" data-key="on_this_day"><span></span></label></div>
+    <div class="row"><div><div class="label">Pair up photos</div><div class="hint">Shows two photos together when one would leave most of the screen empty</div></div>
+      <label class="switch"><input type="checkbox" data-key="pair_photos"><span></span></label></div>
     <div class="row"><div><div class="label">Photo fit</div><div class="hint">Fit shows the whole photo, Fill crops to cover the screen</div></div>
       <div class="seg" data-key="fit"><button data-v="contain">Fit</button><button data-v="cover">Fill</button></div></div>
     <div class="row"><div><div class="label">Blurred background</div><div class="hint">Fills the empty space around photos that don't match the screen shape</div></div>
       <label class="switch"><input type="checkbox" data-key="blur_bg"><span></span></label></div>
+    <div class="row"><div><div class="label">Show captions</div><div class="hint">Add one by tapping a photo under Photos</div></div>
+      <label class="switch"><input type="checkbox" data-key="show_captions"><span></span></label></div>
+    <div class="row"><div><div class="label">Show date taken</div><div class="hint">Month and year, for photos that have it</div></div>
+      <label class="switch"><input type="checkbox" data-key="show_date"><span></span></label></div>
     <div class="row"><div class="label">Show clock</div><label class="switch"><input type="checkbox" data-key="show_clock"><span></span></label></div>
   </div>
 </section>
@@ -151,7 +165,7 @@
       <div class="muted" style="margin-top:6px;font-size:17px">Scan the code with your phone camera, or open</div>
       <div class="big" id="addUrl" style="margin-top:4px"></div><div class="muted" id="addAlt" style="margin-top:6px"></div></div>
   </div></div>
-  <p class="muted" style="margin:0 0 16px;font-size:17px">Tap a photo to hide it from the slideshow (it isn't deleted) or to delete it.</p>
+  <p class="muted" style="margin:0 0 16px;font-size:17px">Tap a photo to add a caption, hide it from the slideshow or delete it.</p>
   <div class="toolbar" id="photoTools">
     <button class="btn" id="selMode">Select</button>
     <button class="btn" id="selAll" hidden>Select all</button>
@@ -161,6 +175,17 @@
     <label class="btn primary remote-only" id="addHere">Upload from this device<input type="file" id="fileInput" accept="image/*" multiple hidden></label>
   </div>
   <div class="grid" id="grid"></div>
+  <div class="toolbar" style="margin-top:24px">
+    <button class="btn" id="trashBtn" hidden></button>
+    <button class="btn remote-only" id="downloadAll" hidden>Download all photos</button>
+  </div>
+</section>
+
+<section id="tab-trash">
+  <h1>Recently deleted</h1>
+  <p class="muted" style="margin:0 0 16px;font-size:17px">Deleted photos are kept here for 30 days, or until the space is needed. Tap one to put it back.</p>
+  <div class="toolbar"><button class="btn" id="trashBack">← Photos</button><button class="btn danger" id="trashEmpty" hidden>Delete all for good</button></div>
+  <div class="grid" id="trashGrid"></div>
 </section>
 
 <section id="tab-display">
@@ -273,12 +298,14 @@ function closeModal() { $("modal").classList.remove("show"); PF.hideKb(); }
 
 /* ---------- tabs ---------- */
 function openTab(name) {
-  if (!$("tab-" + name)) name = "photos";
-  qsa("nav .tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  const openId = (name.match(/^photo=([0-9a-f]{16})$/) || [])[1];   // from the upload page: open one photo
+  if (openId || !$("tab-" + name)) name = "photos";
+  qsa("nav .tab").forEach(b => b.classList.toggle("active", b.dataset.tab === (name === "trash" ? "photos" : name)));
   qsa("section").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
   document.querySelector(".page-scroll").scrollTop = 0;
   history.replaceState(null, "", "#" + name);
-  if (name === "photos") loadPhotos();
+  if (name === "photos") loadPhotos().then(() => { if (openId && photos.some(p => p.id === openId)) preview(openId); });
+  if (name === "trash") loadTrash();
   if (name === "wifi") scan(true);
   clearInterval(openTab.st);
   if (name === "system") { checkUpdate(false); loadFrameMode(); }
@@ -343,10 +370,12 @@ async function loadPhotos() {
   [...selected].forEach(id => ids.has(id) || selected.delete(id));  // removed elsewhere
   if (selecting) updateSel();
   const nHidden = photos.filter(p => p.hidden).length;
+  loadTrash();
+  $("downloadAll").hidden = !photos.length;
   $("photoCount").textContent = photos.length ? `(${photos.length}${nHidden ? `, ${nHidden} hidden` : ""})` : "";
   const g = $("grid");
   if (!photos.length) { g.innerHTML = `<div class="empty-msg">No photos yet. Use “Add photos” to see how to upload from your phone.</div>`; return; }
-  g.innerHTML = photos.map(p => `<div class="thumb${selected.has(p.id) ? " sel" : ""}${p.hidden ? " off" : ""}" data-id="${p.id}"><img loading="lazy" src="/thumb/${p.id}.jpg"><span class="badge">Hidden</span><div class="chk"></div></div>`).join("");
+  g.innerHTML = photos.map(p => `<div class="thumb${selected.has(p.id) ? " sel" : ""}${p.hidden ? " off" : ""}" data-id="${p.id}"><img loading="lazy" src="/thumb/${p.id}.jpg">${p.caption ? `<div class="cap">${esc(p.caption)}</div>` : ""}<span class="badge">Hidden</span><div class="chk"></div></div>`).join("");
   qsa(".thumb", g).forEach(t => t.onclick = () => {
     const id = t.dataset.id;
     if (!selecting) return preview(id);
@@ -356,11 +385,53 @@ async function loadPhotos() {
 }
 function preview(id) {
   const p = photos.find(x => x.id === id) || {};
-  modal({ title: p.hidden ? "Hidden from slideshow" : "Shown in slideshow", body: `<img src="/thumb/${id}.jpg" style="width:100%;border-radius:12px;margin-top:8px">`,
+  const saveCaption = async () => {
+    const v = $("capInput").value.trim();
+    if (v === (p.caption || "")) return;
+    try { await PF.api("/api/photos/caption", { json: { id, caption: v } }); toast(v ? "Caption saved" : "Caption removed"); loadPhotos(); }
+    catch (e) { toast("Couldn't save: " + e.message); }
+  };
+  const taken = p.taken ? "Taken " + new Date(p.taken + "T12:00").toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" }) : "";
+  modal({ title: p.hidden ? "Hidden from slideshow" : "Shown in slideshow", body: `${taken}<img src="/thumb/${id}.jpg" class="bigthumb" alt="">`,
+    fields: `<input type="text" id="capInput" maxlength="120" placeholder="Add a caption" autocomplete="off">`,
     actions: [{ label: "Delete", cls: "danger", onClick: () => { del([id]); } },
-              { label: p.hidden ? "Show in slideshow" : "Hide from slideshow", onClick: () => { setHidden([id], !p.hidden); } },
-              { label: "Close", cls: "primary" }] });
+              { label: p.hidden ? "Show in slideshow" : "Hide from slideshow", onClick: () => { saveCaption().then(() => setHidden([id], !p.hidden)); } },
+              { label: "Done", cls: "primary", onClick: () => { saveCaption(); } }] });
+  $("capInput").value = p.caption || "";
+  $("capInput").onkeydown = e => { if (e.key === "Enter") { saveCaption(); closeModal(); } };
 }
+
+let trashed = [];
+async function loadTrash() {
+  const r = await (await fetch("/api/trash")).json();
+  trashed = r.photos;
+  $("trashBtn").hidden = !trashed.length; $("trashBtn").textContent = `Recently deleted (${trashed.length})`;
+  $("trashEmpty").hidden = !trashed.length;
+  const g = $("trashGrid");
+  g.innerHTML = trashed.length ? trashed.map(p => `<div class="thumb" data-id="${p.id}"><img loading="lazy" src="/thumb/${p.id}.jpg"><div class="cap">${p.days_left} day${p.days_left === 1 ? "" : "s"} left</div></div>`).join("")
+    : `<div class="empty-msg">Nothing here.</div>`;
+  qsa(".thumb", g).forEach(t => t.onclick = () => modal({ title: "Put this photo back?", body: `<img src="/thumb/${t.dataset.id}.jpg" class="bigthumb" alt="">`,
+    actions: [{ label: "Delete for good", cls: "danger", onClick: () => { changeTrash("purge", [t.dataset.id]); } }, { label: "Cancel" },
+              { label: "Put back", cls: "primary", onClick: () => { changeTrash("restore", [t.dataset.id]); } }] }));
+}
+async function changeTrash(action, ids) {
+  try {
+    const r = await PF.api("/api/trash/" + action, { json: { ids } });
+    toast(action === "restore" ? "Put back" : `Deleted ${r.count} for good`);
+  } catch (e) { toast("That didn't work: " + e.message); }
+  loadTrash();
+}
+$("trashBtn").onclick = () => openTab("trash");
+$("trashBack").onclick = () => openTab("photos");
+$("trashEmpty").onclick = () => modal({ title: `Delete ${trashed.length} photo${trashed.length === 1 ? "" : "s"} for good?`, body: "This can't be undone.",
+  actions: [{ label: "Cancel" }, { label: "Delete for good", cls: "danger solid", onClick: () => { changeTrash("purge", trashed.map(p => p.id)); } }] });
+$("downloadAll").onclick = async () => {
+  try {
+    await PF.api("/api/pin", { method: "POST" });   // asks for the PIN if the frame has one
+    location.href = "/api/photos/download?pin=" + encodeURIComponent(PF.pin());
+    toast("Your download is starting");
+  } catch (e) { toast("Couldn't download: " + e.message); }
+};
 async function setHidden(ids, hidden) {
   await PF.api("/api/photos/visibility", { json: { ids, hidden } });
   toast(hidden ? `Hidden ${ids.length}` : `Showing ${ids.length}`);
@@ -378,21 +449,21 @@ $("selMode").onclick = () => { selecting = !selecting; selected.clear(); qsa(".t
 $("selAll").onclick = () => { photos.forEach(p => selected.add(p.id)); qsa(".thumb").forEach(t => t.classList.add("sel")); updateSel(); };
 $("showSel").onclick = () => setHidden([...selected], false);
 $("hideSel").onclick = () => setHidden([...selected], true);
-$("delSel").onclick = () => modal({ title: `Delete ${selected.size} photo${selected.size > 1 ? "s" : ""}?`, body: "This can't be undone.",
+$("delSel").onclick = () => modal({ title: `Delete ${selected.size} photo${selected.size > 1 ? "s" : ""}?`, body: "They stay in Recently deleted for 30 days, in case you change your mind.",
   actions: [{ label: "Cancel" }, { label: "Delete", cls: "danger solid", onClick: () => { del([...selected]); } }] });
 async function del(ids) {
   const r = await PF.api("/api/photos/delete", { json: { ids } });
-  toast(`Deleted ${r.deleted}`); selected.clear(); selecting = false; updateSel(); loadPhotos();
+  toast("Moved to Recently deleted"); selected.clear(); selecting = false; updateSel(); loadPhotos();
 }
 $("fileInput").onchange = async e => {
   const files = [...e.target.files]; if (!files.length) return;
   toast(`Uploading ${files.length}…`);
-  let added = 0;
-  for (let i = 0; i < files.length; i += 5) {
+  let added = 0, full = "";
+  for (let i = 0; i < files.length && !full; i += 5) {
     const fd = new FormData(); files.slice(i, i + 5).forEach(f => fd.append("files", f));
-    const r = await PF.api("/api/upload", { method: "POST", body: fd }); added += r.added.length;
+    const r = await PF.api("/api/upload", { method: "POST", body: fd }); added += r.added.length; full = r.full;
   }
-  toast(`Added ${added} photo${added === 1 ? "" : "s"}`); e.target.value = ""; loadPhotos();
+  toast(full || `Added ${added} photo${added === 1 ? "" : "s"}`); e.target.value = ""; loadPhotos();
 };
 
 /* ---------- display ---------- */
@@ -652,6 +723,7 @@ poll();
 PF.watch((now, before) => {
   if (now.photos === before.photos) return;
   if ($("tab-photos").classList.contains("active")) loadPhotos();
+  if ($("tab-trash").classList.contains("active")) loadTrash();
   if ($("tab-status").classList.contains("active")) loadStatus();
 });
 </script>

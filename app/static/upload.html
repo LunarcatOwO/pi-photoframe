@@ -31,6 +31,10 @@
   .ptext { margin-top: 8px; color: var(--muted); font-weight: 700; }
   h3 { margin: 30px 0 12px; color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .grid a { position: relative; display: block; border-radius: 12px; overflow: hidden; }
+  .grid a span { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 8px 6px; background: linear-gradient(transparent, #000b); color: #fff;
+    font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lead { margin: -4px 0 12px; color: var(--muted); font-size: 16px; }
   .grid img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--panel2); border-radius: 12px; }
   .notice { background: #fff1d6; border: 2px solid #f0d49a; padding: 16px 18px; border-radius: 18px; margin-bottom: 18px; font-weight: 600; }
   .notice a { color: var(--accent2); font-weight: 800; }
@@ -55,6 +59,7 @@
   </label>
   <div class="progress" id="prog"><div class="bar"><i id="barI"></i></div><div class="ptext" id="ptext"></div></div>
   <h3 id="recentH">Recently added</h3>
+  <p class="lead" id="lead" hidden>Tap a photo to add a caption.</p>
   <div class="grid" id="grid"></div>
 </div>
 <div class="toast" id="toast"></div>
@@ -89,7 +94,16 @@ async function refresh() {
   const r = await (await fetch("/api/photos")).json();
   const list = r.photos.slice().reverse().slice(0, 60);
   $("recentH").textContent = r.photos.length ? `Photos on the frame (${r.photos.length})` : "No photos on the frame yet";
-  $("grid").innerHTML = list.map(p => `<img loading="lazy" src="/thumb/${p.id}.jpg">`).join("");
+  $("lead").hidden = !list.length;
+  $("grid").innerHTML = "";
+  list.forEach(p => {
+    const a = document.createElement("a"), img = document.createElement("img");
+    a.href = "/settings#photo=" + p.id;
+    img.loading = "lazy"; img.src = `/thumb/${p.id}.jpg`; img.alt = p.caption || "Photo";
+    a.append(img);
+    if (p.caption) { const c = document.createElement("span"); c.textContent = p.caption; a.append(c); }
+    $("grid").append(a);
+  });
 }
 
 function send(fd) {  // XHR so we get upload progress
@@ -109,16 +123,16 @@ async function upload(files) {
   if (!files.length) return;
   $("prog").classList.add("show");
   const total = files.reduce((a, f) => a + f.size, 0);
-  let doneBytes = 0, added = 0, dup = 0, errs = [];
+  let doneBytes = 0, added = 0, dup = 0, errs = [], full = "";
   const BATCH = 4;
-  for (let i = 0; i < files.length; i += BATCH) {
+  for (let i = 0; i < files.length && !full; i += BATCH) {
     const chunk = files.slice(i, i + BATCH);
     const fd = new FormData(); chunk.forEach(f => fd.append("files", f));
     send.onprog = (l) => { $("barI").style.width = Math.min(100, (doneBytes + l) / total * 100) + "%"; };
     $("ptext").textContent = `Uploading ${Math.min(i + BATCH, files.length)} of ${files.length}…`;
     try {
       const r = await send(fd);
-      added += r.added.length; dup += r.duplicates; errs.push(...r.errors);
+      added += r.added.length; dup += r.duplicates; errs.push(...r.errors); full = r.full;
     } catch (e) {
       if (e.message === "pin") {
         const p = prompt("This frame has a PIN. Enter it to upload:");
@@ -130,9 +144,9 @@ async function upload(files) {
     doneBytes += chunk.reduce((a, f) => a + f.size, 0);
   }
   $("barI").style.width = "100%";
-  $("ptext").textContent = `Added ${added} photo${added === 1 ? "" : "s"}` + (dup ? `, ${dup} already on the frame` : "") + (errs.length ? `. ${errs.length} failed.` : ".");
+  $("ptext").textContent = `Added ${added} photo${added === 1 ? "" : "s"}` + (dup ? `, ${dup} already on the frame` : "") + (full ? ". " + full : errs.length ? `. ${errs.length} failed.` : ".");
   if (errs.length) console.warn(errs);
-  toast(added ? "Uploaded. They're on the frame now." : "Those photos are already on the frame");
+  toast(full ? "The frame's storage is full" : added ? "Uploaded. They're on the frame now." : errs.length ? "That didn't work. Try again." : "Those photos are already on the frame");
   refresh();
 }
 
